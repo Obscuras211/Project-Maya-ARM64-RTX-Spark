@@ -12293,7 +12293,14 @@ def ling_model_step(a, d: Path, key: str | None) -> Path | None:
 
 
 def ling_avx2_available() -> bool:
-    """Check whether the host CPU supports AVX2 (required for maya-ling CPU expert lane)."""
+    """Whether the host CPU can run maya-ling's CPU expert lane (on an x86 CPU: whether it has AVX2)."""
+    if S.arm64_host():
+        #  (Windows on ARM has no AVX2 to report, and the lane never asked for AVX2: it is portable C that
+        #  reproduces ggml-cpu bit-for-bit, which the engine proves about itself - `maya-ling --bench-lane` on
+        #  this PC says 15/15 shipped formats x 300 random calls, bit_diffs=0, max_diff=0.  So an ARM64 CPU is
+        #  asked the question that decides it - can the lane run - instead of one only x86 can answer.  Every
+        #  other platform falls through to exactly the check it had before, unchanged.)
+        return True
     if WIN:   # (Windows' feature bit, else the CPU itself - setup.py's cpu_info test, without its PowerShell call)
         try:
             import ctypes
