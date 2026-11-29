@@ -8,13 +8,21 @@ that can't do that (no git, local changes, a server started some other way) gets
 
 A fork of Maya releases its own builds of one upstream version, tagged with a suffix (v1.1.81-arm64: Windows on ARM,
 which upstream does not build for).  The version still decides what is newer and the tag is still what the folder
-fast-forwards to; upstream's own newest release is reported beside it, as news, for the wait between builds."""
+fast-forwards to; upstream's own newest release is reported beside it, as news, for the wait between builds.
+
+The two questions - "what is this folder's newest release" and "what has upstream done" - are asked on their own,
+because the answers fail apart: a fork that has published nothing yet, a build published as a pre-release, and a
+folder whose git origin is not a GitHub repository (a clone of a clone, a folder copied from one) all have no
+release of their own to read, and each of them still deserves to hear that upstream reached a newer version.
+MAYA_GITHUB_TOKEN raises GitHub's anonymous rate limit (60 requests an hour per IP, shared with everything else
+on that IP) to 5000; the check works without it."""
 import json
 import os
 import re
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -51,14 +59,22 @@ def last_line(text: str) -> str:
     return lines[-1] if lines else "no output"
 
 
-def origin_repo(root=ROOT) -> str:
-    """owner/name of the GitHub repository this folder was cloned from (a fork checks its own releases)."""
+class NoRelease(Exception):
+    """A readable GitHub repository with no release to point at: none published, or only a draft (which the
+    public API does not hand out).  Not a network failure, so asking again in ten minutes will not help."""
+
+
+def origin_repo(root=ROOT) -> str | None:
+    """owner/name of the GitHub repository this folder was cloned from (a fork checks its own releases), or None
+    when its git origin is not a GitHub repository at all: a local folder, another host, no origin.  Guessing
+    upstream there would read upstream's releases as if they were this folder's own - it would offer an update
+    `git fetch origin` cannot deliver, and hide the news the page is for - so it says what it can't tell."""
     try:
         r = git(root, "remote", "get-url", "origin", timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return REPO
-    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", r.stdout.strip())
-    return m.group(1) if r.returncode == 0 and m else REPO
+        return None
+    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", (r.stdout or "").strip())
+    return m.group(1) if r.returncode == 0 and m else None
 
 
 def summary(notes: str) -> str:
@@ -77,6 +93,7 @@ class Updater:
         self.lock = threading.Lock()       # one check or one update at a time
         self.latest = None                 # {"version", "tag", "url", "summary", "published", "repo", "build"}
         self.upstream = None               # upstream's own latest release, when this folder updates from a fork
+        self.repo = None                   # owner/name the last check asked about (None: its origin is not on GitHub)
         self.checked = 0.0
         self.next_check = 0.0
         self.error = None
@@ -94,40 +111,78 @@ class Updater:
                     self._fetch_latest()
         return self.info()
 
+    def _get(self, repo: str, what: str):
+        """One GitHub API call about one repository (a dict, or a list for a collection)."""
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": f"project-maya/{self.current or '?'}"}
+        token = os.environ.get("MAYA_GITHUB_TOKEN")          # optional: 60 anonymous calls an hour go fast
+        if token:
+            headers["Authorization"] = f"Bearer {token.strip()}"
+        with urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{repo}/{what}",
+                                                           headers=headers), timeout=8) as r:
+            return json.loads(r.read().decode("utf-8"))
+
     def _release(self, repo: str) -> dict:
-        """One repository's latest release, as the page wants it (raises when GitHub is not reached or the tag is not a
-        version, which is what the six-hour pause is for)."""
-        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
-                                     headers={"Accept": "application/vnd.github+json",
-                                              "User-Agent": f"project-maya/{self.current or '?'}"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            rel = json.loads(r.read().decode("utf-8"))
+        """One repository's latest release, as the page wants it.  Raises NoRelease when it has none to point at,
+        ValueError when its tag is not a version (both say the same thing about this folder until it changes), and
+        OSError when GitHub is not reached - which is what the short pause before asking again is for."""
+        try:
+            rel = self._get(repo, "releases/latest")
+            prerelease = False
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            # No published, non-draft release.  A fork's own builds are often marked pre-release, and a release
+            # still in draft is invisible to the public API: look once more at the newest release of any kind,
+            # so the page can name the build it found instead of saying there is nothing.
+            try:
+                newest = self._get(repo, "releases?per_page=1") or []
+            except urllib.error.HTTPError as e2:
+                if e2.code != 404:
+                    raise e2
+                newest = []
+            newest = [r for r in newest if isinstance(r, dict) and r.get("tag_name")]
+            if not newest:
+                raise NoRelease(f"github.com/{repo} has no published release to check (one still in draft does not count)")
+            rel, prerelease = newest[0], True
         tag = str(rel.get("tag_name") or "")
         if not vtuple(tag):
             raise ValueError(f"the latest release's tag is not a version ({tag[:40]!r})")
         return {"version": tag.lstrip("v"), "tag": tag, "url": rel.get("html_url"),
                 "summary": summary(rel.get("body") or ""), "published": rel.get("published_at"),
-                "repo": repo, "build": build_of(tag)}
+                "repo": repo, "build": build_of(tag), "prerelease": prerelease or bool(rel.get("prerelease"))}
 
     def _fetch_latest(self):
         repo = origin_repo(self.root) if (self.root / ".git").exists() else REPO
-        try:
-            self.latest = self._release(repo)
+        self.repo, self.latest, self.upstream = repo, None, None
+        asked_again = False                     # GitHub's good mood decides this one: ask again soon
+        if repo is None:
+            self.error = ("this folder's git origin is not a GitHub repository, so Maya can't tell which releases "
+                          "it should follow (git remote get-url origin says what it points at)")
+        else:
+            try:
+                self.latest = self._release(repo)
+                self.error = None
+            except NoRelease as e:
+                self.error = str(e)             # reached it, and there is nothing there yet: asking again changes nothing
+            except (OSError, ValueError) as e:  # offline, GitHub's rate limit, a proxy: say so, ask later
+                self.error = f"GitHub could not be reached ({getattr(e, 'reason', None) or e})"
+                asked_again = True
+        if repo != REPO:
             # A fork's releases are its own builds of one upstream version, so upstream's newest release is a second
             # piece of news the page can use: "upstream reached 1.1.83, the build for this PC is not made from it yet"
-            # rather than silence.  It is a nicety: failing to ask for it does not fail the check.
-            self.upstream = None
-            if repo != REPO:
-                try:
-                    self.upstream = self._release(REPO)
-                except (OSError, ValueError):
-                    pass
-            self.error = None
-            self.checked = time.time()
-            self.next_check = self.checked + CHECK_EVERY
-        except (OSError, ValueError) as e:              # offline, GitHub's rate limit, a proxy: say so, ask later
-            self.error = f"GitHub could not be reached ({getattr(e, 'reason', None) or e})"
-            self.next_check = time.time() + RETRY_AFTER
+            # rather than silence.  It is asked for on its own two feet: this is the row that answers "did upstream
+            # move?" when this folder's own side has no answer - no release yet, a build kept as a pre-release, or no
+            # GitHub origin to ask.  It stays a nicety: failing to hear from upstream does not fail the check.
+            try:
+                self.upstream = self._release(REPO)
+            except (OSError, ValueError, NoRelease):
+                pass
+        self.checked = time.time()
+        # Nothing at all came of it and GitHub's mood was the reason: ask again soon.  Anything the page can say -
+        # a release, upstream's news, even "this fork has published nothing" - is settled, and worth keeping for
+        # the usual six hours.
+        self.next_check = self.checked + (RETRY_AFTER if asked_again and not (self.latest or self.upstream)
+                                          else CHECK_EVERY)
 
     def newer(self) -> bool:
         cur, new = vtuple(self.current), vtuple(self.latest and self.latest["version"])
@@ -152,9 +207,12 @@ class Updater:
 
     def waiting(self) -> dict | None:
         """Upstream's newest release when it is newer than the release this folder updates from: a fork builds its
-        platforms every few releases, and the page says so instead of calling the older build simply up to date."""
+        platforms every few releases, and the page says so instead of calling the older build simply up to date.
+        With no release of its own to read at all, what upstream passed is compared with the version this folder
+        is running - the news is the same one, and silence is not the honest answer."""
         up, new = self.upstream, self.latest
-        cu, cn = vtuple((up or {}).get("version")), vtuple((new or {}).get("version"))
+        cu = vtuple((up or {}).get("version"))
+        cn = vtuple((new or {}).get("version")) or vtuple(self.current)
         return {"version": up["version"], "url": up.get("url")} if up and cu and cn and cu > cn else None
 
     def info(self) -> dict:
@@ -169,7 +227,7 @@ class Updater:
         return {"current": self.current, "enabled": self.enabled(), "latest": self.latest, "newer": newer,
                 "checked": self.checked or None, "error": self.error, "can_update": newer and why is None,
                 "blocker": why, "state": state, "upstream": self.upstream, "waiting": self.waiting() if not newer else None,
-                "by_hand": by_hand}
+                "repo": self.repo, "by_hand": by_hand}
 
     def busy(self) -> bool:
         return bool(self.state) and self.state.get("state") == "updating"
