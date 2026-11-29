@@ -4,6 +4,38 @@ Every release is on GitHub (Releases) with these notes; every published change m
 page's Settings › About and updates (About > Update before the redesign; from v1.0.18), or `git pull`, then `./setup.sh` (Windows: `START-MAYA.bat`) - it recompiles
 only what changed and starts; the model is not downloaded again.
 
+## v1.1.86 - 2026-11-29
+
+Inkling 2 Small gets a smaller 129.7 GB file and runs on two GPUs under Linux without first filling the RAM; Inkling 2 Mini takes `--parallel` from the setup; answers with thinking off no longer show the model's reasoning; a Windows start fix; and 12 community changes.
+
+- **Inkling 2 Small: a smaller file, 129.7 GB** (IQ1_S-mix, from peasantsmith/Inkling-2-Small-GGUF) beside the 150 GB one, for PCs with about 20 GB less VRAM and RAM together, at slightly lower quality (docs/MODELS.md has both). The setup, its model list and the Models page offer it; `--model inkling-2-small` picks it by itself where the 150 GB file does not fit. The setup checks every file before use.
+- **Inkling 2 Small on two GPUs (NVIDIA, Linux).** The setup now counts every card it will use when it checks the RAM, and the engine keeps the experts the second card holds out of RAM, so the load no longer fills the RAM before the second card gets its share. Two 16 GB cards run it with about 118 GB of RAM. A PC whose RAM cannot hold the load gets one clear line before it starts instead of the load being stopped by the system. On Windows it still runs on one GPU, and the setup says how much RAM two cards would need under Linux.
+- **Inkling 2 Mini: `--parallel` from the setup** (`./maya.sh --setup --model inkling-2-mini --parallel 4`, or on a start). The setup says how many answers at once fit and how long each conversation can be, or why it will answer one at a time on that PC; each extra conversation also takes less VRAM, so more fit (#1385).
+- **Fix: with thinking off, Inkling 2 answers no longer show the model's reasoning.** A short reasoning note the model sometimes writes before its answer now goes to the reasoning field (reasoning_content, the thinking block) in every API, not into the answer's text. Answers without such a note are unchanged.
+- **Fix: Inkling 2 on Windows stopped at load** where the system would not pin every expert the VRAM does not hold. The experts are now pinned in pieces, and where some still cannot be pinned the load goes on; PCs where pinning works start exactly as before (#1378).
+- **Fix: Inkling 2 Mini GGUFs written by the newest llama.cpp** (unsloth's files since 23 Nov) now load (#1332, #1331).
+- **GLM-5.3:** the DSA indexer scores and selects in one call on RTX 30 and newer, with the same answers; every GPU is checked on its own, so older cards keep the old path (#1231, #1337).
+- **Hy4-Flash:** opt-in `HY4_KV_GROW=1` lends the cache's unused room to routed experts (#1299). An MTP block already quantized in the file is planned at its own size (#1295).
+- **DeepSeek:** new opt-ins, all off by default: `DS4_ROUTER_ROWS=2` (#1140), `DS4_EG_LATE=1` (#1030), `MAYA_DS4_CPU_LANE_CPUS` (#953) and `MAYA_DS4_LANE_JOBS` (#1336).
+- **Ling-3.2-air:** decode on Radeon RX 7000 without setting `MAYA_GLMD_MLA_DEC` (#1342).
+- **AMD Zen and Zen+ CPUs:** the CPU lane picks its row layout by itself (#996).
+- **Two GPUs without peer access:** the engine times both ways of copying between them at load and takes the faster one, or keeps the driver's copy (#1256).
+- **Docs:** docs/SETTINGS.md, docs/INKLING2.md and docs/MODELS.md cover the new settings and the new file, and the README has a new Hy4-Flash result on one V100.
+- **Credits.** @needmorevram (#1385), @Kanorin-chan (#1231, #1337), @cobra91 (#1256, #1332), @merbanan (#1299), @mgabor3141 (#996), @vdkcf (#1140), @pepuscz (#1030), @handmade0octopus (#953), @Noir-Lime (#1336), @Antero128 (#1342).
+
+## v1.1.85 - 2026-11-29
+
+Inkling 2 Small is fully supported: one setup command sets it up with pictures, its thinking levels, its own MTP drafter and contexts up to 1M, on NVIDIA and AMD PCs with about 150 GB of VRAM and RAM together. Inkling 2 Mini can now be split over three or more GPUs, and `--bench --compare` alternates which build opens each round.
+
+- **Inkling 2 Small through the setup** (`./maya.sh --setup --model inkling-2-small`, or its row in the setup's model list and on the Models page). Thinking Machines' 594B model (about 17B active) runs on the engine Inkling 2 Mini runs on, from its IQ2_XXS-mix GGUF (150 GB, every file checked before use). The setup works out the fit before it downloads anything and says in one line where a PC is too small, naming the VRAM and the RAM.
+- **Where Inkling 2 Small runs:** about 150 GB of VRAM and RAM together. NVIDIA V100 / RTX 20 and newer with 12 GB of VRAM or more: one GPU or more on Linux (up to 8: each further card holds more of the experts, the rest stay in RAM), one GPU on Windows. AMD under Linux: a Radeon with 12 GB or more, or a Ryzen AI Max with 192 GB, which holds the whole model in its memory.
+- **Inkling 2 Small's defaults:** pictures on (its vision tower is read only while a picture is encoded, so the model's fit does not change; `--no-vision` leaves them out), thinking High with the levels Off, Low, Medium, High and Max, the model's own sampling (temperature 1.0, top-p 1.0), the FP8 cache, and contexts up to its trained 1M where they fit (the setup recommends one for the PC). Drafting is auto with the model's own MTP block (3.4 GB) and the prompt lookup: the engine measures once on the PC which is fastest, and the answers are the same with drafting or without.
+- **Inkling 2 Mini on three or more GPUs** (NVIDIA, Linux, up to 8): `maya-ik2` splits its experts over every card given at setup (`--gpus 0,1,2`), each next card holding more of them. Where the first card holds every expert it still runs alone.
+- **Fix: `--bench --compare` handicapped the build that ran first in each round**, so close results could point the wrong way. The build that opens a round now alternates, so over the default two rounds each build opens once.
+- **Fix: `--bench` said "no drafting" for DeepSeek V4.1-Flash** although its DSpark drafter is on by default; it now names DSpark, with the share of drafts accepted.
+- **Fix: stopping Maya's server with SIGTERM on Linux** (a service manager or `kill`) ended in an abort instead of a clean exit; it now exits cleanly (code 0).
+- **Docs:** docs/MODELS.md, docs/MEMORY.md, docs/INKLING2.md and docs/SETTINGS.md cover Inkling 2 Small: where it runs, how much memory it needs and its settings.
+
 ## v1.1.84 - 2026-11-28
 
 Hy4-Flash decodes about 9% faster and Ling-3.2-air keeps its decode speed deep into long contexts, both with the same answers; and 15 community changes for Hy4-Flash, Inkling 2 Mini, GLM-5.3 and DeepSeek.
@@ -16,7 +48,7 @@ Hy4-Flash decodes about 9% faster and Ling-3.2-air keeps its decode speed deep i
 - **GLM-5.3: KV streaming opt-in (#1023).** Off by default, as the setup writes it; turn it on on the Models page with a window, or with `"--kv-streaming", "on", "--kv-resident", "20480"` in the config's `"args"`. See docs/GLM53.md.
 - **Fix: GLM-5.3 `--prefill auto` could fall back to token by token at the start (#1254, #1184)** where a smaller chunk would fit. It now picks the largest chunk that fits the measured expert pool, and `GET /metrics` reports `engine.prefill_batched`.
 - **Fix: Hy4-Flash pictures on AMD GPUs without BF16 matrix math (#1153)**, gfx906 (such as the MI50) and gfx10: the picture encoder runs in FP16 there by itself (`HY4_VISION_FP16=0` keeps BF16).
-- **Fix: Windows: a build check blocked by Smart App Control no longer silently gives a slower CPU build.** The build asks the CPU itself which instructions it has, and the setup says so in one line when a blocked check had to be corrected or the CPU build still came out without AVX2.
+- **Fix: Windows: a build check blocked by Smart App Control no longer gives a CPU build without AVX2.** The build asks the CPU itself which instructions it has, and the setup says so in one line when a blocked check had to be corrected or the CPU build still came out without AVX2.
 - **DeepSeek:** docs/SETTINGS.md says what the opt-in `DS4_FLOW_COPY_DMA=1` (off by default) does on one AMD GPU and when it is worth turning on (#910).
 - **Tools:** `tools/ik2/checkpoint_gguf.py` converts a checkpoint of the Inkling 2 family in its original format into a GGUF that `maya-ik2` reads (#1115).
 - **Docs:** docs/MEMORY.md has rows for Ling-3.2-air and Inkling 2 Mini, and docs/MODELS.md says where Hy4-Flash and Inkling 2 Mini run.
