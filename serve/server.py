@@ -630,6 +630,24 @@ THINK_RESTARTS = 2
 THINK_NOTE = ("[The server's note, not the user: your thinking was cut off there - an end-of-turn marker written "
               "inside the thinking is a quote, not the turn's end. Do not stop: go on with the thinking, right where "
               "it stopped.]")
+# Inkling 2, thinking off, a picture in the request (Service.prepare): the prompt opens the model's own thinking
+# segment, and run() leaves that reasoning out of the answer.  This is that prompt's end - and run()'s sign for it.
+IK2_HIDDEN_THINK = "<|message_model|><|content_thinking|>"
+# Inkling 2, thinking off, text (Service.prepare): the prompt opens the answer's text segment.  The model may still
+# write a note of its reasoning there and answer in a second message: run() reads that note as the reasoning
+# (OutputParser's inkling_note, InklingRewriter's `note`).
+IK2_TEXT_PREFILL = "<|message_model|><|content_text|>"
+
+
+def without_reasoning(answer):
+    """Service.run's events without the reasoning's (Inkling 2's hidden thinking); closed with it."""
+    try:
+        for item in answer:
+            if not (isinstance(item, tuple) and item[0] == "event" and getattr(item[1], "kind", None) == "reasoning"):
+                yield item
+    finally:
+        answer.close()
+
 # A model whose thinking ends the turn even after the restarts above leaves nothing for the answer; the turn goes out
 # with a reasoning block and no content at all, which an agent client retries as an empty answer.  As the loop guard
 # does (LOOP_STOP_NOTE), the turn says so in one line instead of ending empty.
@@ -3070,6 +3088,10 @@ class RequestStat:
 
 
 class Service:
+    # Inkling 2 Small (main(): its config): a picture with thinking off gets the model's thinking segment, hidden
+    # (prepare, IK2_HIDDEN_THINK).  Mini answers those plainly in its text segment and keeps it, as before.
+    ik2_hidden_think = False
+
     def __init__(self, engine: Engine, tokenizer, template: ChatTemplate, model_name: str = "qwen3.8-flash-next",
                  vision: Vision | None = None, sampling_defaults: dict | None = None,
                  fit_max_tokens: bool = False):
@@ -4335,7 +4357,14 @@ class Service:
             # template writes an earlier turn that had no reasoning.  (With tools the turn is left to the model: its
             # first segment may be a call.)
             kwargs = {**kwargs, "enable_thinking": False}
-            prefill = "<|message_model|><|content_text|>"
+            prefill = IK2_TEXT_PREFILL   # (a note of its reasoning there and a second message: run() reads it so)
+            if self.ik2_hidden_think and media_of(messages):
+                # Inkling 2 Small, a picture: at that level the model still reasons first - and with its text segment
+                # opened, it wrote that reasoning as the answer's text, then a second text message with the answer
+                # ("The user is asking ... I should answer directly.The word written is ...").  The prompt opens its
+                # thinking segment instead, as with thinking on, and run() keeps that reasoning out of the answer.
+                # (Text requests, and Mini: as before.)
+                prefill = IK2_HIDDEN_THINK
         given["_prefill"] = prefill
         given["_starts"] = starts
         given["_think_after"] = self._think_after(tools) if not prefill else None
@@ -4509,7 +4538,8 @@ class Service:
                                       f"({len(ids)} tokens) + max tokens ({max_new}) exceeds the context; requests "
                                       "are never truncated")
             max_new = max(1, room)          # --fit-max-tokens: a shorter completion beats a 400
-        thinking = kwargs.get("enable_thinking", True) is not False
+        # (Inkling 2's hidden thinking: the answer starts in the reasoning, as with thinking on - run() hides it)
+        thinking = kwargs.get("enable_thinking", True) is not False or given.get("_prefill") == IK2_HIDDEN_THINK
         if thinking and self.think_end_id is not None:
             # (the engine ends at its EOS token: a marker the model quotes inside its thinking would end the turn
             # there - run() goes on from the quote with THINK_NOTE, if the template opens the next thinking)
@@ -5109,14 +5139,22 @@ class Service:
                 yield LOOP_STOP                         # (run(): the answer ends here, finish "stop")
 
     def run(self, ids, thinking, tools, max_new, sampling, cancel) -> Iterator[tuple[str, object]]:
-        """Yields ("event", Event) as text arrives, then ("done", {"finish": .., "completion_tokens": ..})."""
+        """Yields ("event", Event) as text arrives, then ("done", {"finish": .., "completion_tokens": ..}).  Inkling 2's
+        hidden thinking (prepare: a picture with thinking off, IK2_HIDDEN_THINK) has its reasoning events left out."""
+        answer = self._answer(ids, thinking, tools, max_new, sampling, cancel)
+        if getattr(self.template, "inkling", False) and (sampling or {}).get("_prefill") == IK2_HIDDEN_THINK:
+            return without_reasoning(answer)
+        return answer
+
+    def _answer(self, ids, thinking, tools, max_new, sampling, cancel) -> Iterator[tuple[str, object]]:
+        """run()'s answer, every event of it."""
         defaults = {**self.sampling_defaults, **self.shared}   # the config's, then the Chat settings shared with apps
         if defaults:                   # the request's own fields win (explicit 0 stays greedy)
             req_values = {k: v for k, v in (sampling or {}).items() if v is not None}
             sampling = {**defaults, **req_values}
         responses = (sampling or {}).get("_responses") is True
         single_tool = responses and (sampling or {}).get("parallel_tool_calls") is False
-        def new_parser(in_thinking=None):
+        def new_parser(in_thinking=None, note=False):
             # (in_thinking: the segment's prompt already closed the thinking - see keep, below - so its first token
             # is the answer's, not the reasoning's)
             return OutputParser(thinking=thinking if in_thinking is None else thinking and in_thinking, tools=tools,
@@ -5125,8 +5163,12 @@ class Service:
                                 minimax=getattr(self.template, "minimax", False),
                                 inkling=getattr(self.template, "inkling", False),
                                 strict_tools=responses, single_tool=single_tool,
-                                unions=getattr(self.template, "glm_dsa", False))
-        parser = new_parser()
+                                unions=getattr(self.template, "glm_dsa", False), inkling_note=note)
+        prefill = (sampling or {}).get("_prefill") or ""   # the call's opening, already in the prompt (prepare)
+        # Inkling 2, thinking off (the prompt opened the answer's text): a note of its reasoning there, followed by a
+        # second message, is the reasoning (IK2_TEXT_PREFILL).  Only the request's own first parser reads it so
+        parser = new_parser(note=bool(getattr(self.template, "inkling", False)) and not thinking and
+                            prefill == IK2_TEXT_PREFILL)
         # calls the loop guard blocks in this answer (prepare, _block_suffixes): {(name, args): (ToolRepeat, ids)}.
         # While there are any, the answer's calls are held back (`pending`) until it ends; one that ends it alone
         # with a blocked call never goes out - the server answers it in the prompt and the model goes on, as often as
@@ -5142,10 +5184,10 @@ class Service:
         called = False                              # it wrote a tool call (then its turn does not end here)
         pending, tries, sent_call = [], {}, False
         seg = {"prompt": ids, "ids": [], "next": None}   # this engine call's prompt and tokens; the next one's
-        prefill = (sampling or {}).get("_prefill") or ""   # the call's opening, already in the prompt (prepare)
         pre_events = parser.feed(prefill) if prefill else []
         detok, n, finish = Detokenizer(self.tok), 0, "length"
         reasoning_tokens = 0
+        note_tokens = 0                                 # (Inkling's held note: reasoning tokens once it is the reasoning)
         held = ""                                       # text that may be the start of a stop marker (stop_texts)
         # the client's own stop strings (OpenAI "stop", Anthropic "stop_sequences"): the answer ends before one.  They
         # apply to the answer, not inside the reasoning; the model's own end-of-turn markers apply everywhere
@@ -5370,6 +5412,9 @@ class Service:
                                     answered = answered or ev.kind != "reasoning"
                                     yield "event", ev
                                 held = ""
+                            for ev in parser.release():  # (Inkling's held note: the answer's text, as before)
+                                answered = answered or ev.kind != "reasoning"
+                                yield "event", ev
                             if not answered:             # (a model with no end-of-thinking token, still thinking)
                                 said_note = True
                                 yield "event", Event("content", LOOP_STOP_NOTE)
@@ -5493,6 +5538,8 @@ class Service:
                         seg["ids"].append(t)
                         if parser.state == "reasoning":
                             reasoning_tokens += 1
+                        elif parser.holding:
+                            note_tokens += 1
                         if n_top is not None:
                             e = logprob_entry(self.tok, t, n_top)
                             if e is not None:
@@ -5526,6 +5573,9 @@ class Service:
                         evs = with_lp(parser.close_reasoning() if end_think and parser.token_only_end
                                       else parser.feed(text), was)
                         self._say_malformed(parser)
+                        if note_tokens and not parser.holding:   # (the note went out: as the reasoning, or not)
+                            reasoning_tokens += note_tokens if parser.noted else 0
+                            note_tokens = 0
                         self._note(n, evs, stat)
                         last_print = self._progress(last_print)
                         for ev in evs:
@@ -5563,6 +5613,10 @@ class Service:
                         for ev in with_lp(parser.feed(held), was):
                             yield "event", ev
                         held = ""
+                    was = parser.state          # (Inkling's held note at the answer's end: its text, as before)
+                    for ev in with_lp(parser.release(), was):
+                        answered = answered or ev.kind != "reasoning"
+                        yield "event", ev
                     if finish == "stop" and not answered and not said_note and (reason_said or think_restarts):
                         # DeepSeek writes the call it means to make in its thinking and can end the turn there: the
                         # reasoning holds a whole <tool_call>, the answer holds nothing, and an agent client sees a
@@ -5620,6 +5674,9 @@ class Service:
                             for ev in with_lp(parser.feed(held), was):
                                 yield "event", ev
                             held = ""
+                        was = parser.state
+                        for ev in with_lp(parser.release(), was):   # (what was written stands: Inkling's note too)
+                            yield "event", ev
                         raise EngineFault(f"the engine's numbers went non-finite after {n} tokens ({e}); the answer "
                                           "was cut there (not the token limit)") from e
                     else:
@@ -8132,6 +8189,14 @@ def stop_signals(stop: threading.Event) -> None:
             pass
 
 
+def _fileno(f) -> int | None:
+    """A stream's descriptor, or None (an in-memory stream, a closed one)."""
+    try:
+        return f.fileno()
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
 def watch_parent(stop, stdin=None, getppid=None, poll: float = 1.0) -> None:
     """--parent-pipe: stdin is a pipe from the program that started the server (maya.py), which writes nothing and
     holds it open while it runs.  Its end - however that program ended: a crash, SIGKILL, Task Manager - closes it,
@@ -8157,8 +8222,17 @@ def watch_parent(stop, stdin=None, getppid=None, poll: float = 1.0) -> None:
     def eof():
         try:
             if not (os.name == "nt" and stdin is None and closed_polling()):
-                while src.read(1 << 12):
-                    pass
+                fd = _fileno(src) if os.name != "nt" else None
+                if fd is not None:
+                    # POSIX: the descriptor itself, not the buffered stdin - a thread blocked in the buffer's read()
+                    # holds its lock, and a server that ends while maya.py still runs (a SIGTERM to the server itself)
+                    # could not close stdin at its exit: "Fatal Python error: _enter_buffered_busy", an abort (rc 250
+                    # through maya.py) instead of 0.  os.read holds no lock of Python's.
+                    while os.read(fd, 1 << 12):
+                        pass
+                else:
+                    while src.read(1 << 12):
+                        pass
         except (OSError, ValueError, AttributeError):
             pass
         stop("the program that started it ended")
@@ -8512,6 +8586,7 @@ def main() -> int:
         from serve import telemetry
         telemetry.HIP_BIN_DIRS = [d for d in cfg.get("lib_dirs") or [] if Path(d).is_dir()]
     svc.model_label = maya_quants.config_label(cfg)     # (configs of every release: by their installer record)
+    svc.ik2_hidden_think = bool(getattr(svc.template, "inkling", False)) and not maya_quants.is_ik2_mini(cfg)
     if (cfg.get("mixed_gpus_active") or two_gpus) and svc.model_label:   # (the dashboard shows it: both GPUs on)
         svc.model_label += " · AMD + NVIDIA"
     if a.config:
