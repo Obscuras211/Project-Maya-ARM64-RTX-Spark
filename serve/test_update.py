@@ -103,6 +103,17 @@ class Pieces(unittest.TestCase):
         u.upstream = None
         self.assertIsNone(u.info()["waiting"])                        # no upstream news asked for: nothing to say
 
+    def test_upstream_catching_up_to_what_the_folder_runs_is_not_news(self):
+        # this folder is the 1.1.86 port, before its own tag is published: the fork's newest release is two old
+        u = U.Updater("1.1.86")
+        u.latest = {"version": "1.1.81-arm64", "tag": "v1.1.81-arm64", "repo": FORK}
+        u.upstream = {"version": "1.1.86", "tag": "v1.1.86", "url": "https://github.com/mw00/project-maya"}
+        self.assertIsNone(u.info()["waiting"])          # upstream passed the fork's older build, not this folder
+        u.current = "1.1.84"                            # the same two releases, on a checkout that is behind
+        self.assertEqual(u.info()["waiting"]["version"], "1.1.86")
+        u.current = "1.1.87"                            # and a folder ahead of upstream hears nothing either
+        self.assertIsNone(u.info()["waiting"])
+
     def test_summary_is_the_first_sentence(self):
         notes = "**Maya-L is out: the closest to FP8.**\nUpdate: `git pull`\n\n## What's new\n- a"
         self.assertEqual(U.summary(notes), "Maya-L is out: the closest to FP8.")

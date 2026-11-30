@@ -206,13 +206,15 @@ class Updater:
         return None
 
     def waiting(self) -> dict | None:
-        """Upstream's newest release when it is newer than the release this folder updates from: a fork builds its
-        platforms every few releases, and the page says so instead of calling the older build simply up to date.
-        With no release of its own to read at all, what upstream passed is compared with the version this folder
-        is running - the news is the same one, and silence is not the honest answer."""
+        """Upstream's newest release when it is newer than everything this folder has: the release it updates from
+        and the version it is running, whichever is later.  A fork builds its platforms every few releases, so its
+        checkout is usually ahead of its own last published build - and upstream passing the running version is no
+        news at all, only upstream passing both is.  With no release of its own to read, the running version alone
+        decides: the news is the same one, and silence is not the honest answer."""
         up, new = self.upstream, self.latest
         cu = vtuple((up or {}).get("version"))
-        cn = vtuple((new or {}).get("version")) or vtuple(self.current)
+        have = [t for t in (vtuple((new or {}).get("version")), vtuple(self.current)) if t]
+        cn = max(have) if have else None       # (vtuple gives None for a version nothing told it: no release, no VERSION)
         return {"version": up["version"], "url": up.get("url")} if up and cu and cn and cu > cn else None
 
     def info(self) -> dict:
