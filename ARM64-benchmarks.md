@@ -6,20 +6,21 @@ Numbers are read out of the model logs the server writes, with no bench harness 
 
 | model | quant | maya | engine | context | requests | tokens | minutes | **decode avg** | median | 10th pct | best | decode (engine) | **prefill avg** | median | prefill runs | expert cache |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| deepseek-v41-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.84 | ds4 | not logged | 6 | 123,832 | 128.2 | **16.1** | 14.2 | 13.5 | 21.8 | n/a | **492.8** | 489.8 | 3 | 99.9 |
-| glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 131072 | 1 | 11,486 | 7.4 | **26.0** | 28.2 | 28.2 | 28.2 | 28.19 | **762.3** | 717.0 | 2 | 100.0 |
-| glm-5.3-flash | maya-s-v2-iq2_xxs | 1.1.84 | maya | 32768 / 131072 | 6 | 192,918 | 155.8 | **20.6** | 21.4 | 21.3 | 22.3 | 21.51 | **729.0** | 721.0 | 11 | 100.0 |
-| glm-5.3-flash | maya-xs-iq1_s | 1.1.84 | maya | 131072 | 29 | 171,598 | 110.8 | **25.8** | 28.1 | 27.7 | 35.1 | 27.99 | **705.8** | 702.0 | 64 | 100.0 |
-| hy4-flash | hy4-flash-maya-l | 1.1.84 | hy4 | 131072 | 8 | 91,527 | 60.6 | **25.2** | 23.1 | 20.7 | 34.4 | n/a | **615.0** | 726.8 | 5 | 100.0 |
-| inkling-2-mini | Maya-L | 1.1.86 | maya-ik2 | 262144 | 2 | 5,966 | 2.3 | **43.5** | 53.0 | 53.0 | 54.8 | n/a | **1,365.3** | 1,365.3 | 2 | 100.0 |
-| inkling-2-mini | Maya-L | 1.1.84 | maya-ik2 | 262144 | 14 | 35,608 | 15.1 | **39.3** | 48.5 | 43.1 | 69.1 | n/a | **1,097.2** | 1,179.8 | 12 | 100.0 |
-| ling-3.2-air | Ling-3.2-air-Maya-L | 1.1.84 | maya-ling | 131072 | 8 | 95,318 | 38.6 | **41.1** | 40.7 | 37.3 | 51.1 | 40.72 | **846.6** | 726.0 | 15 | n/a |
+| deepseek-v41-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.84 | ds4 | not logged | 6 | 123,832 | 128.2 | **17.4** | 14.2 | 13.5 | 21.8 | n/a | **492.8** | 489.8 | 3 | 99.9 |
+| glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 131072 | 1 | 11,486 | 7.4 | **28.2** | 28.2 | 28.2 | 28.2 | 28.19 | **762.3** | 717.0 | 2 | 100.0 |
+| glm-5.3-flash | maya-s-v2-iq2_xxs | 1.1.84 | maya | 32768 / 131072 | 6 | 192,918 | 155.8 | **21.5** | 21.4 | 21.3 | 22.3 | 21.51 | **729.0** | 721.0 | 11 | 100.0 |
+| glm-5.3-flash | maya-xs-iq1_s | 1.1.84 | maya | 131072 | 29 | 171,598 | 110.8 | **28.2** | 28.1 | 27.7 | 35.1 | 27.99 | **705.8** | 702.0 | 64 | 100.0 |
+| hy4-flash | hy4-flash-maya-l | 1.1.84 | hy4 | 131072 | 8 | 91,527 | 60.6 | **26.2** | 23.1 | 20.7 | 34.4 | n/a | **615.0** | 726.8 | 5 | 100.0 |
+| inkling-2-mini | Maya-L | 1.1.86 | maya-ik2 | 262144 | 2 | 5,966 | 2.3 | **53.6** | 53.0 | 53.0 | 54.8 | n/a | **1,365.3** | 1,365.3 | 2 | 100.0 |
+| inkling-2-mini | Maya-L | 1.1.84 | maya-ik2 | 262144 | 14 | 35,608 | 15.1 | **55.2** | 48.5 | 43.1 | 69.1 | n/a | **1,097.2** | 1,179.8 | 12 | 100.0 |
+| ling-3.2-air | Ling-3.2-air-Maya-L | 1.1.84 | maya-ling | 131072 | 8 | 95,318 | 38.6 | **42.3** | 40.7 | 37.3 | 51.1 | 40.72 | **846.6** | 726.0 | 15 | n/a |
 
 Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.84 from `maya-ds4.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-s-v2-iq2_xxs.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-xs-iq1_s.log`, `hy4-flash` v1.1.84 from `maya-hy4-flash-maya-l.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.84 from `maya-inkling-2-mini.log`, `ling-3.2-air` v1.1.84 from `maya-ling-3.2-air-maya-l.log`.
 
 ## How each number is made
 
-- **decode avg** - generated tokens divided by generation seconds over every completed request, so a long request counts for what it ran. Cancelled requests and ones that produced nothing are left out.
+- **decode avg** - generated tokens divided by generation seconds over every completed request, so a long request counts for what it ran. Cancelled requests and ones that produced nothing are left out. Generation seconds are taken from the rate each request printed, because the seconds printed on the done line are the whole request, prompt read included: dividing by those charges generation with prefill and reads a long prompt as a slower model.
+- **minutes** - the wall clock the completed requests took, prompt read included, so it runs longer than tokens divided by decode avg would suggest.
 - **median / 10th pct / best** - over the per-request rates the server itself printed, so these say how steady it was rather than how much it did.
 - **decode (engine)** - the engine's own stat: decode line where it writes one (GLM, Ling); it is the decode loop alone, without the server's framing.
 - **prefill avg** - new prompt tokens divided by prompt seconds, counting only records that read 512 or more new tokens. A prompt served from the conversation cache reports a rate for the one token it had to read, and that is not a prefill speed.

@@ -116,14 +116,21 @@ $rows = foreach ($d in $Dir) {
   }
   $engDec = @($rxStatDecode.Matches($txt) | ForEach-Object { [double]$_.Groups['ds'].Value })
 
-  $stopTok = 0.0; $stopSec = 0.0; $rates = @(); $cancels = 0; $hits = @(); $lanes = @()
+  $stopTok = 0.0; $stopSec = 0.0; $genSec = 0.0; $rates = @(); $cancels = 0; $hits = @(); $lanes = @()
   foreach ($m in $serve) { $lanes += [double]$m.Groups['lane'].Value }
   foreach ($m in $done) {
     $g = [int]($m.Groups['gt'].Value -replace ',', ''); $sec = [double]($m.Groups['sec'].Value -replace ',', '')
     if ($m.Groups['cancel'].Value -eq 'True' -or $g -eq 0) { $cancels++; continue }
-    $stopTok += $g; $stopSec += $sec; $rates += [double]$m.Groups['ds'].Value
+    # The `done` line's seconds are the whole request - the prompt read is in them - while its own tok/s is
+    # generation only.  Dividing tokens by those seconds charges generation with prefill, so a long prompt reads
+    # as a slow model: 11,486 tokens in 442 s is 26.0 that way and 28.2 as the engine says it was.  Generation
+    # seconds are taken back off the rate the engine printed, and the average is built from those.
+    $r = [double]$m.Groups['ds'].Value
+    $stopTok += $g; $stopSec += $sec; $rates += $r
+    if ($r -gt 0) { $genSec += $g / $r }
     if ($m.Groups['hit'].Success) { $hits += [double]$m.Groups['hit'].Value }
   }
+  if ($genSec -le 0) { $genSec = $stopSec }   # nothing printed a rate: wall clock is the only clock there is
 
   [pscustomobject]@{
     Model      = $model
@@ -135,7 +142,7 @@ $rows = foreach ($d in $Dir) {
     Cancelled  = $cancels
     Tokens     = [int]$stopTok
     Minutes    = [math]::Round($stopSec / 60.0, 1)
-    DecodeAvg  = Agg $stopTok ($stopSec * 1000)
+    DecodeAvg  = Agg $stopTok ($genSec * 1000)
     DecodeMed  = Med $rates
     DecodeP10  = Q $rates 0.10
     DecodeBest = if ($rates.Count) { ($rates | Measure-Object -Maximum).Maximum } else { $null }
@@ -182,7 +189,8 @@ foreach ($r in $rows) {
 [void]$sb.AppendLine("")
 [void]$sb.AppendLine("## How each number is made")
 [void]$sb.AppendLine("")
-[void]$sb.AppendLine("- **decode avg** - generated tokens divided by generation seconds over every completed request, so a long request counts for what it ran. Cancelled requests and ones that produced nothing are left out.")
+[void]$sb.AppendLine("- **decode avg** - generated tokens divided by generation seconds over every completed request, so a long request counts for what it ran. Cancelled requests and ones that produced nothing are left out. Generation seconds are taken from the rate each request printed, because the seconds printed on the `done` line are the whole request, prompt read included: dividing by those charges generation with prefill and reads a long prompt as a slower model.")
+[void]$sb.AppendLine("- **minutes** - the wall clock the completed requests took, prompt read included, so it runs longer than tokens divided by decode avg would suggest.")
 [void]$sb.AppendLine("- **median / 10th pct / best** - over the per-request rates the server itself printed, so these say how steady it was rather than how much it did.")
 [void]$sb.AppendLine("- **decode (engine)** - the engine's own `stat: decode` line where it writes one (GLM, Ling); it is the decode loop alone, without the server's framing.")
 [void]$sb.AppendLine("- **prefill avg** - new prompt tokens divided by prompt seconds, counting only records that read $MinRead or more new tokens. A prompt served from the conversation cache reports a rate for the one token it had to read, and that is not a prefill speed.")
