@@ -27,8 +27,11 @@ class VswhereDiscovery(unittest.TestCase):
             vcvars.parent.mkdir(parents=True)
             vcvars.touch()
 
-    def find(self, *, installs=None, locator=True, release="12.8", **kwargs):
+    def find(self, *, installs=None, locator=True, release="12.8", arch="x64", **kwargs):
         installs = {"[16.0,18.0)": self.vs2022} if installs is None else installs
+        #  (the architecture these tests were written against, pinned here instead of inherited from whichever PC
+        #  runs them: what they check is which -version ranges vswhere is asked for.  A Windows-on-ARM PC asks once
+        #  per architecture, which is a different question and has its own test below.)
 
         def output(cmd):
             if cmd[1:] == ["--version"]:
@@ -37,6 +40,7 @@ class VswhereDiscovery(unittest.TestCase):
             return str(installs[version]) + "\n" if version in installs else ""
 
         with patch.dict(os.environ, {"ProgramFiles(x86)": str(self.program_files)}), \
+                patch.object(S, "vcvars_arch", lambda: arch), \
                 patch.object(S.shutil, "which", return_value=str(self.standalone) if locator else None) as which, \
                 patch.object(S, "out", side_effect=output) as out:
             result = S.find_vcvars(**kwargs)
@@ -91,6 +95,19 @@ class VswhereDiscovery(unittest.TestCase):
                                    nvcc="nvcc.exe", release="13.2")
         self.assertEqual(result, self.vs2022 / "VC/Auxiliary/Build/vcvars64.bat")
         self.assertEqual(len([call for call in out.call_args_list if "-version" in call.args[0]]), 1)
+
+    def test_arm64_host_asks_per_architecture(self):
+        """On Windows on ARM: an ARM64 toolchain is found by name, and a PC with only an x64 one still falls back."""
+        arm = self.vs2022 / "VC/Auxiliary/Build/vcvarsarm64.bat"        # (setUp makes only vcvars64.bat, as an
+        result, _, out = self.find(arch="arm64")                        #  x86-only Visual Studio install would)
+        self.assertEqual(result, self.vs2022 / "VC/Auxiliary/Build/vcvars64.bat")
+        self.assertEqual([call.args[0][call.args[0].index("-requires") + 1] for call in out.call_args_list],
+                         ["Microsoft.VisualStudio.Component.VC.Tools.ARM64",       # asked for ARM first, so an
+                          "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"])    #  x64 build is never preferred
+        arm.touch()                                                     # the same install, now with ARM64 added
+        result, _, out = self.find(arch="arm64")
+        self.assertEqual(result, arm)
+        self.assertEqual(out.call_count, 1)                             # with the ARM64 toolchain present, one ask
 
     def test_hip_can_find_vs2026_on_path(self):
         result, _, out = self.find(installs={"[18.0,)": self.vs2026}, cuda=False)
