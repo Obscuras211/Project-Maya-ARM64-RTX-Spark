@@ -73,7 +73,6 @@ void q4g_qsa_pool(q4g_stream_t s, const q4a_qsa_pool & a, int pools_cap) {
 
 void q4g_qsa_select(q4g_stream_t s, const q4a_qsa_sel & a0, int max_pools, int ta) {
     const uint64_t lds = q4k_qsa_sel_check(a0, max_pools, ta);
-    const unsigned gx  = (unsigned) (q4a_kpool_pad(max_pools) / 64);
     for (int t0 = 0; t0 < a0.seq.T_cap; t0 += ta) {
         q4a_qsa_sel a = a0;
         const int   n = a0.seq.T_cap - t0 < ta ? a0.seq.T_cap - t0 : ta;
@@ -85,6 +84,9 @@ void q4g_qsa_select(q4g_stream_t s, const q4a_qsa_sel & a0, int max_pools, int t
             Q4_LAUNCH(k, dim3(gx_cu, (unsigned) n, 1u), dim3((unsigned) q4g_qsa_score_nt),
                       (size_t) lds, s, a);
 #else
+            // (gx belongs to this branch: the CUDA one above launches on gx_cu, and a declaration outside the #if
+            //  leaves it unreferenced there - which the gate's /W4 /WX makes an error, not a warning)
+            const unsigned gx = (unsigned) (q4a_kpool_pad(max_pools) / 64);
             auto * k = &q4k_qsa_score_entry<q4g_qsa_score_nt>;
             Q4_LAUNCH(k, dim3(gx, (unsigned) n, 1u), dim3((unsigned) q4g_qsa_score_nt),
                       (size_t) lds, s, a);
