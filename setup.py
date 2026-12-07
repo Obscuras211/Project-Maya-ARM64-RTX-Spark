@@ -780,7 +780,13 @@ def find_vcvars(cuda=True, nvcc=None):
         except ValueError:
             entries = None
         if isinstance(entries, list):
-            return pick_from(entries)
+            found = pick_from(entries)
+            if found or entries:
+                return found                        # a non-empty JSON list is the answer, as upstream intends. An EMPTY
+                                                    #  one means no install carries the component the query asked
+                                                    #  for - on Windows on ARM the ARM64 tools - and that is not a
+                                                    #  reason to give up: fall through to the per-range queries,
+                                                    #  which ask for x64 as well
 
     ranges = [["-version", "[17.0,18.0)"]]
     if not cuda or nvcc_takes_vs2026(nvcc):
