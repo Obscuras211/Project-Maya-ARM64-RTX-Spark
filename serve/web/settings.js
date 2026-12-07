@@ -482,6 +482,9 @@ function UpdateCard() {
   const latest = (u && u.latest) || {}, state = u && u.state;
   const when = u && u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
   const notes = latest.url ? html`<a class="btn btn--secondary btn--sm" href=${latest.url} target="_blank" rel="noopener">What's new</a>` : null;
+  // upstream's own newest release, when this folder follows a fork: news, and a place to read it, never an update offer
+  const upNews = u && u.waiting && u.waiting.url
+    ? html`<a class="btn btn--secondary btn--sm" href=${u.waiting.url} target="_blank" rel="noopener">Upstream v${u.waiting.version}</a>` : null;
   const again = (label) => html`<button type="button" class="btn btn--secondary btn--sm" onClick=${() => loadUpdate(true)}>${label}</button>`;
   let tone = "", icon = "info", title, text = "", how = "", acts = null;
   if (w || (state && state.state === "updating")) {
@@ -497,20 +500,28 @@ function UpdateCard() {
     acts = html`${notes}${u.can_update ? html`<button type="button" class="btn btn--primary btn--sm" onClick=${startUpdate}>Try again</button>` : null}`;
   } else if (u.newer) {
     tone = "accent"; icon = "download";
-    title = `Project Maya v${latest.version} is out`;
+    title = `Project Maya v${latest.version} is out${latest.prerelease ? " (a pre-release)" : ""}`;
     text = latest.summary || "";
+    // a fork's build of a release says which platform it was built for, so the version alone doesn't read as a surprise
+    if (latest.build) text = `The ${latest.build.slice(1)} build of v${latest.version}: ${text}`;
     if (!u.can_update) how = `Update by hand: ${u.by_hand}. This page can't, because ${u.blocker}.`;
     acts = html`${notes}${u.can_update ? html`<button type="button" class="btn btn--primary btn--sm" onClick=${startUpdate}>Update to v${latest.version}</button>` : null}`;
   } else if (u.error) {
     icon = "warning";
     title = "Couldn't check for updates";
-    text = `${u.error}. Project Maya v${u.current || "?"} is running.`;
-    acts = again("Try again");
+    // The releases this folder follows are the news only when they exist: a fork that has built nothing yet, a build
+    // kept as a pre-release, or a folder whose git origin isn't on GitHub has no answer of its own, and what upstream
+    // did is the one thing worth saying then. Silence would read as "nothing is happening anywhere".
+    text = `${u.error}.` + (u.waiting ? ` Upstream reached v${u.waiting.version}${when ? `, checked at ${when}` : ""}.`
+                                      : ` Project Maya v${u.current || "?"} is running.`);
+    acts = html`${upNews}${again("Try again")}`;
   } else if (u.latest) {
     tone = "ok"; icon = "check";
     title = "Up to date";
-    text = `v${u.current} is the latest release. Checked on GitHub${when ? ` at ${when}` : ""}.`;
-    acts = again("Check again");
+    text = u.waiting ? `v${u.current} is the newest release here. Upstream reached v${u.waiting.version}: the build for
+      this PC is made every few releases, not at every upstream one.`
+      : `v${u.current} is the latest release. Checked on GitHub${when ? ` at ${when}` : ""}.`;
+    acts = html`${upNews}${again("Check again")}`;
   } else {
     title = "Checking for updates…";
   }
