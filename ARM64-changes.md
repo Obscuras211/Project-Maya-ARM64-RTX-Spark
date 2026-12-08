@@ -10,6 +10,19 @@ Compared with the upstream tag itself: `git diff --stat v1.1.74` is 8 files (sec
 [ARM64-session-log.md](ARM64-session-log.md) is the other half: how each of these was found, the error strings to
 recognise, the wrong turns, and the checks that settled each question.
 
+## How the refs are laid out (7 December 2026)
+
+One branch: **`windows-arm64`**, the fork's rolling port line, currently standing on upstream **v1.2.4**.  Each release
+is a **tag** — `v1.1.74-arm64`, `v1.1.81-arm64`, `v1.1.86-arm64`, and v1.2.4's once its re-benchmarks are written up —
+and tags, not branches, are what About › Updates fast-forwards between, so a release stays reachable however the
+branches get renamed.
+
+Sections below name the branches as they were called at the time.  Two of them are gone: `arm-cpu-lanes` and
+`windows-arm64-1181` were per-release branches, and their work now sits on `windows-arm64` with the older releases
+reachable from the tags above.  Where an old passage gives a command worth running today, it names the tag: for
+example `git diff --stat v1.1.74..v1.1.74-arm64` for the eight files, rather than a diff against a branch that has
+since moved on to a newer upstream.
+
 ## Carried onto upstream v1.1.86 (2026-11-29) — `v1.1.86-arm64`
 
 Branch `arm-cpu-lanes`, released as `v1.1.86-arm64`.  Upstream moved v1.1.81 → v1.1.86 in between: 229 commits across
@@ -213,12 +226,12 @@ source, and every CUDA source, still assembles at `-O2`.
 | `src/ik2/ik2_cpu.cpp` | x86 header and `_mm_pause` guarded; scalar rows off x86 |
 | `src/ik2/ik2_lane.cpp` | x86 headers, `__cpuid`, target attributes and vector kernels guarded; reference rows off x86 |
 
-To check it yourself, from the `windows-arm64` branch (which is based on the tag, so upstream's own new files are
-tracked there and read correctly):
+To check it yourself, standing at that release's tag — the tag is the part that still means *v1.1.74 plus the eight*,
+whereas the branch it was cut from has since moved on to a newer upstream:
 
 ```
 git fetch upstream refs/tags/v1.1.74:refs/tags/v1.1.74
-git diff --stat v1.1.74..windows-arm64     ->  the eight files above, plus .gitignore and the two arm64 documents
+git diff --stat v1.1.74..v1.1.74-arm64     ->  the eight files above, plus .gitignore and the two arm64 documents
 ```
 
 (Taken from a tree where the update was copied in by hand instead, the same command also lists upstream's new files -

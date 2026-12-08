@@ -5,8 +5,11 @@ each was found, which wrong turns cost time, and which test settled each questio
 pick this up cold instead of rediscovering it.  Three days on a Windows-on-ARM demo laptop, starting from a fresh clone
 of the official repo at v1.1.70, ending at v1.1.74 plus one ARM64 commit.
 
-Where the work lives: branch `windows-arm64` (one commit on top of the real tag `v1.1.74`), tagged `v1.1.74-arm64`.
-The unsorted state it was assembled from is parked on `wip-demo-laptop`.
+Where it lived at that point: branch `windows-arm64` (one commit on top of the real tag `v1.1.74`), tagged
+`v1.1.74-arm64`.  That branch is the fork's single rolling port branch now and stands on a newer upstream, so read the
+**tag** wherever this file says `windows-arm64` — see "How the refs are laid out" at the top of
+[ARM64-changes.md](ARM64-changes.md).  The unsorted state it was assembled from was parked on `wip-demo-laptop`, in
+the demo laptop's own clone: never pushed, so it is readable only from that machine.
 
 ## Making it compile at all
 
