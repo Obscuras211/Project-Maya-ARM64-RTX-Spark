@@ -96,12 +96,16 @@ class Action(NamedTuple):
     where: str          # "thinking" or "answer"
     at: int             # the tokens written when it was seen (before the drop)
     storm: bool = False  # a fragment storm (StormDetector), not a block's exact periodicity
+    word: str = ""      # a storm's word.  Named in the note: "a word storm 4 times 2 tokens apart" is the same
+                        # sentence whether a thinking is coming apart or the model is writing HTML, and only one of
+                        # those wants a penalty - so the person reading the log gets the word, not a guess.
 
     def describe(self) -> str:
         what = {PENALTY: "repeats dropped, a short repetition penalty", CLOSE_THINKING: "thinking closed",
                 STOP: "answer ended"}[self.kind]
         if self.storm:
-            return (f"a word storm {self.copies:.0f} times {self.period} tokens apart in the {self.where} at token "
+            return (f"a word storm{' ' + repr(self.word) if self.word else ''} {self.copies:.0f} times "
+                    f"{self.period} tokens apart in the {self.where} at token "
                     f"{self.at:,}: {what}")
         return (f"a {self.period}-token block {self.copies:.0f} times in the {self.where} at token {self.at:,}: "
                 f"{what}")
@@ -389,7 +393,7 @@ class ToolSafeGuard(LoopGuard):
             hit = self.storm.flush() if t == self.think_end else self.storm.feed(text)
             if hit is not None:                  # a fragment storm: no exact period the detector above could see
                 act = Action(CLOSE_THINKING if hit.close else PENALTY, hit.period, float(hit.times), 0, "thinking",
-                             written if written is not None else 0, storm=True)
+                             written if written is not None else 0, storm=True, word=hit.word)
                 self.events.append(act)
         if act is None or (not inside and self.since_tool >= act.drop):
             return act                          # (no loop, or one wholly outside the tool calls: as ever)
