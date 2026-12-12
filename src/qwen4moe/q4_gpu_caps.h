@@ -10,9 +10,14 @@
 //   MAYA_Q4_GPU_SCALE=auto|off|on     adaptive launch sizing from the device's unit count (default: auto = active
 //                                     above 80 units only, so GPUs <= 80 units keep the fixed sizes; off = fixed
 //                                     sizes on every GPU; on = adaptive sizing on any GPU)
+//   MAYA_Q4_GPU_MOE_WIDE=0            the wide-row routed-expert MoE path off (its default is on)
 //   MAYA_Q4_GPU_KERNELS2=auto|off|on  enable rebuilt shared kernels (default: auto = on for FITQ, off for GGUF)
 //   MAYA_Q4_GPU_DENSE8=auto|off|on    enable 8-bit group-128 dense weights (default: auto = on for FITQ, off for GGUF,
 //                                     never active under --repeatable)
+//   Scale and MoE-wide are command-line flags as well - --gpu-scale and --moe-wide, q4_main.cpp - and a flag wins
+//   over the environment, because an environment variable has to be set in the right window before every start and a
+//   run that quietly lacked one prints a speed number exactly like one that had it.  Both are named on the backend's
+//   own log line, so a start says which kernels it actually ran.
 
 #pragma once
 
@@ -36,9 +41,26 @@ inline const char * q4_gpu_scale_mode_name(q4_gpu_scale_mode m) {
     return "off";
 }
 
-// Reads MAYA_Q4_GPU_SCALE (auto | off | on). Default (unset or empty) is auto: adaptive sizing above 80 units,
-// fixed sizes at 80 units or below. Any other value that is not auto / on / 1 selects off, the fixed sizes.
+// A command-line setting of one of these, by whoever started the engine: -1 when the flag was not given, so the
+// environment decides as before.  Flags rather than variables alone because a variable has to be set in the right
+// window before every start, and a run that quietly did not have it set prints a speed number exactly like one that
+// did - which is how a tuning comparison comes back meaningless.
+inline int & q4_gpu_scale_cli() {
+    static int v = -1;   // 0 off, 1 auto, 2 on
+    return v;
+}
+inline int & q4_gpu_moe_wide_cli() {
+    static int v = -1;   // 0 off, 1 on
+    return v;
+}
+
+// Reads --gpu-scale when it was given, else MAYA_Q4_GPU_SCALE (auto | off | on). Default (unset or empty) is auto:
+// adaptive sizing above 80 units, fixed sizes at 80 units or below. Any other value that is not auto / on / 1
+// selects off, the fixed sizes.
 inline q4_gpu_scale_mode q4_gpu_scale_env() {
+    if (q4_gpu_scale_cli() >= 0) {
+        return (q4_gpu_scale_mode) q4_gpu_scale_cli();
+    }
     const char * e = std::getenv("MAYA_Q4_GPU_SCALE");
     if (e == nullptr || *e == '\0' || std::strcmp(e, "auto") == 0) {
         return q4_gpu_scale_mode::auto_mode;
@@ -47,6 +69,17 @@ inline q4_gpu_scale_mode q4_gpu_scale_env() {
         return q4_gpu_scale_mode::on;
     }
     return q4_gpu_scale_mode::off;
+}
+
+// The decoupled wide-row routed-expert fast MoE path (gpu/q4g_backend.cu's decoupled zero-LDS dp4a): --moe-wide,
+// else MAYA_Q4_GPU_MOE_WIDE, else on as v1.2.8 ships it.  One function so the kernels and the log line agree.
+inline bool q4_gpu_moe_wide() {
+    const int cli = q4_gpu_moe_wide_cli();
+    if (cli >= 0) {
+        return cli == 1;
+    }
+    const char * e = std::getenv("MAYA_Q4_GPU_MOE_WIDE");
+    return e == nullptr || std::atoi(e) != 0;
 }
 
 // Reads MAYA_Q4_GPU_N_SM_OVERRIDE=<N> (test-only unit-count override). Returns 0 when unset or invalid.

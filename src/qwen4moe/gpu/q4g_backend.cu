@@ -21,6 +21,7 @@
 #include "../q4_dev_hcfast.h"
 #include "../q4_dev_mm_multi.h"
 #include "../q4_exact.h"
+#include "../q4_gpu_caps.h"   // q4_gpu_moe_wide(): --moe-wide / MAYA_Q4_GPU_MOE_WIDE, the same call the log line makes
 #include "q4a_attn.h"
 #include "q4a_selftest.h"
 #include "q4g_ctx.h"
@@ -2926,15 +2927,13 @@ class q4g_ops final : public q4g_ops_base, public q4_dev_fb, public q4_dev_mm_mu
 #endif
     // Default-on switch for decoupled wide-row routed-expert fast MoE (IQ4_XS/IQ4_NL/Q5_K/Q6_K/Q8_0 zero-LDS dp4a;
     // MAYA_Q4_GPU_MOE_WIDE=0 turns it off; --repeatable always stays on the canonical path).
-    bool                  moe_wide_ = [] {
-        const char * e = std::getenv("MAYA_Q4_GPU_MOE_WIDE");
-        return e == nullptr || std::atoi(e) != 0;
-    }();
+    // The same function the backend's log line names, so what is reported is what the kernels
+    // were told; --moe-wide off or MAYA_Q4_GPU_MOE_WIDE=0 turns it off; under
+    // --repeatable the canonical path is kept, as before).
+    bool                  moe_wide_= q4_gpu_moe_wide();
     // Fast A8 dp4a / FP16 TC path for FITQ 1.0 (on by default when not --repeatable; 0 forces canonical FP32).
     bool                  fitq_fast_ = [] {
         const char * e = std::getenv("MAYA_Q4_GPU_FITQ_FAST");
-        return e == nullptr || std::atoi(e) != 0;
-    }();
     uint32_t              prec2_    = fast_prec2_env();  // the classes whose fast GEMV runs at prec 2 (bit-for-bit closer)
     const q4g_tc_bufs & tc_buf(int dev, uint64_t need_w16, uint64_t need_x16, uint64_t need_wr, uint64_t need_cs,
                                uint64_t need_hcg, bool need_lo = true) {
