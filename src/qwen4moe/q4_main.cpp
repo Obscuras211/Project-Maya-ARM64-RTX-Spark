@@ -370,6 +370,9 @@ const char * const USAGE =
     "  --profile F              the expert profile (a GPU backend's; the CPU backend keeps none, ignored)\n"
     "  --vram-reserve-mib N, --expert-cache V, --kv-streaming V, --kv-resident N, --dflash F\n"
     "                           GLM's flags (a config the Models page wrote for GLM): ignored, one log line each\n"
+    "  --gpu-scale off|auto|on  the adaptive >80-unit scaling paths: off for every GPU until they are verified on an\n"
+    "                           RTX 5090, and auto never turns them on below 80 units.  The backend line ends with it\n"
+    "  --moe-wide on|off        the wide-row routed-expert MoE path (on, as v1.2.8 ships it); also on that line\n"
     "  --info                   print what the model loader sees and exit\n"
     "  --ids, --prompt-ids L    a one-shot greedy run over these prompt ids: stdout \"ids <id>,...\", the tokens\n"
     "                           written (it ends at an end id, which is written); the timing on stderr\n"
@@ -807,6 +810,37 @@ std::string parse_args(int argc, char ** argv, args & a) {
                 }
             }
             a.gpu_only.push_back(f + " " + v);
+        } else if (f == "--gpu-scale") {
+            // The adaptive >80-unit scaling paths.  Off for every GPU until they are verified on an RTX 5090, and
+            // `auto` never turns them on below 80 units - so on a 48-unit part this flag is the only way they can
+            // ever be measured.  A flag and not only MAYA_Q4_GPU_SCALE because a variable is nothing a config, the
+            // Models page or --bench can carry, and a run that quietly lacked it prints a number like a run that had it.
+            if (!value(v)) {
+                return f + " needs a value";
+            }
+            if (v == "off") {
+                q4_gpu_scale_cli() = 0;
+            } else if (v == "auto") {
+                q4_gpu_scale_cli() = 1;
+            } else if (v == "on") {
+                q4_gpu_scale_cli() = 2;
+            } else {
+                return f + " takes off, auto or on, not '" + v + "'";
+            }
+        } else if (f == "--moe-wide") {
+            // The wide-row routed-expert MoE path, which v1.2.8 turned on by default with no check for which GPU runs
+            // it.  Both this and --gpu-scale are named on the backend's log line, so a start reports the kernels it
+            // used instead of leaving a person to hope an environment variable arrived.
+            if (!value(v)) {
+                return f + " needs a value";
+            }
+            if (v == "off" || v == "0") {
+                q4_gpu_moe_wide_cli() = 0;
+            } else if (v == "on" || v == "1") {
+                q4_gpu_moe_wide_cli() = 1;
+            } else {
+                return f + " takes on or off, not '" + v + "'";
+            }
         } else if (f == "--vram-reserve-mib") {
             // The Models page writes this name for the engines that spell the reserve in MiB (GLM's, DeepSeek's,
             // MiniMax's). Here it means the same thing --reserve-gb does - the memory a plan must leave free on

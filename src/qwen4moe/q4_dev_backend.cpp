@@ -420,6 +420,11 @@ class dev_backend final : public q4::backend {
             if (di.caps.scale_mode == q4_gpu_scale_mode::auto_mode) {
                 s += di.caps.scale_enabled ? ":on" : ":off";
             }
+            if (di.backend == "cuda") {
+                // the wide-row routed-expert path, by the same call the kernels were told: a start says which MoE
+                // kernels it ran instead of a person guessing from a variable they hope they set
+                s += std::string(", wide ") + (q4_gpu_moe_wide() ? "on" : "off");
+            }
             return s;
         };
         if (n_dev_ == 1) {

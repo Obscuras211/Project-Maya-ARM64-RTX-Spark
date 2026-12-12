@@ -9,6 +9,9 @@
 //   MAYA_Q4_GPU_N_SM_OVERRIDE=<N>   test-only override of effective unit count (SMs / CUs / Xe-cores)
 //   MAYA_Q4_GPU_SCALE=off|auto|on   enable adaptive >80-unit scaling paths (default: off; flips to auto after
 //                                   RTX 5090 verification; GPUs <= 80 units stay bit-identical to v1.2.6 in auto)
+//   MAYA_Q4_GPU_MOE_WIDE=0          the wide-row routed-expert MoE path off (v1.2.8's default is on)
+// Both of the last two are also command-line flags - --gpu-scale and --moe-wide, q4_main.cpp - which win, and both
+// are named on the backend's own log line, so a run says which kernels it actually used.
 
 #pragma once
 
@@ -32,8 +35,25 @@ inline const char * q4_gpu_scale_mode_name(q4_gpu_scale_mode m) {
     return "off";
 }
 
-// Reads MAYA_Q4_GPU_SCALE (off | auto | on). Default is off until high-SM (>80) scaling is verified on RTX 5090.
+// A command-line setting of one of these, by whoever started the engine: -1 when the flag was not given, so the
+// environment decides as before.  Flags rather than variables alone because a variable has to be set in the right
+// window before every start, and a run that quietly did not have it set prints a speed number exactly like one that
+// did - which is how a tuning comparison comes back meaningless.
+inline int & q4_gpu_scale_cli() {
+    static int v = -1;   // 0 off, 1 auto, 2 on
+    return v;
+}
+inline int & q4_gpu_moe_wide_cli() {
+    static int v = -1;   // 0 off, 1 on
+    return v;
+}
+
+// Reads MAYA_Q4_GPU_SCALE (off | auto | on), or --gpu-scale when that was given. Default is off until high-SM (>80)
+// scaling is verified on RTX 5090.
 inline q4_gpu_scale_mode q4_gpu_scale_env() {
+    if (q4_gpu_scale_cli() >= 0) {
+        return (q4_gpu_scale_mode) q4_gpu_scale_cli();
+    }
     const char * e = std::getenv("MAYA_Q4_GPU_SCALE");
     if (e == nullptr || *e == '\0') {
         return q4_gpu_scale_mode::off;
@@ -45,6 +65,17 @@ inline q4_gpu_scale_mode q4_gpu_scale_env() {
         return q4_gpu_scale_mode::on;
     }
     return q4_gpu_scale_mode::off;
+}
+
+// The decoupled wide-row routed-expert fast MoE path (gpu/q4g_backend.cu's decoupled zero-LDS dp4a): --moe-wide,
+// else MAYA_Q4_GPU_MOE_WIDE, else on as v1.2.8 ships it.  One function so the kernels and the log line agree.
+inline bool q4_gpu_moe_wide() {
+    const int cli = q4_gpu_moe_wide_cli();
+    if (cli >= 0) {
+        return cli == 1;
+    }
+    const char * e = std::getenv("MAYA_Q4_GPU_MOE_WIDE");
+    return e == nullptr || std::atoi(e) != 0;
 }
 
 // Reads MAYA_Q4_GPU_N_SM_OVERRIDE=<N> (test-only unit-count override). Returns 0 when unset or invalid.
