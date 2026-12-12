@@ -1634,7 +1634,27 @@ struct Model::Impl {
                 Layer& l = L[(size_t) moe_layers[i]];
                 l.res_slot.assign((size_t) g.n_exp, -1);
                 l.res_ids.clear();
-                if (nres[i] > 0 && !dalloc(d.id, l.res_base, (size_t) nres[i] * l.blob, err)) return false;
+                // The greedy fill above sized this ask from free memory read moments ago. On a unified-memory
+                // machine that figure and what the driver will actually hand over are not the same number - the
+                // same bytes are counted by the OS as RAM and by CUDA as the device - and one request of 1.5 GB
+                // coming back refused has so far taken the whole start with it, after a plan that fit. Ask; if
+                // it is refused, keep the hotter half and ask again. The order chosen above is by routing
+                // counts, so halving sheds the coldest experts first, and keeping none is a state the rest of
+                // the engine already runs: the layer reads its experts from the pack in place. Either way the
+                // model loads and says what it gave up, instead of twenty lines of log ending in a number of
+                // megabytes nobody can act on.
+                int keep = nres[i];
+                while (keep > 0) {
+                    std::string why;
+                    if (dalloc(d.id, l.res_base, (size_t) keep * l.blob, why)) break;
+                    const int half = keep / 2;
+                    std::fprintf(stderr, "maya-mm3: NOTE: CUDA%d: %d resident experts in layer %d (%zu MiB) "
+                                         "would not allocate (%s); keeping %d and reading the rest from the "
+                                         "pack in place\n",
+                                 d.id, keep, moe_layers[i], ((size_t) keep * l.blob) >> 20, why.c_str(), half);
+                    keep = half;
+                }
+                nres[i] = keep;
                 for (int sl = 0; sl < nres[i]; ++sl) {
                     const int e = have_prof ? chosen[i][(size_t) sl] : sl;
                     l.res_slot[(size_t) e] = sl;
