@@ -2,12 +2,13 @@
 #
 #   powershell -File speeds_report.ps1 [-Dir <logs>] [-Md <out.md>] [-Csv <out.csv>] [-Version <txt>]
 #
-# Three engine dialects write speed lines, and they differ; all three are handled:
-#   maya / maya-ds4 / maya-hy4 : "serve: prompt N = r reused + x read in T ms (P tok/s), G generated in T ms (D tok/s)"
-#   maya-ling                  : "ling prompt: tok=N ... total=Tms (P t/s)" + "ling stat: decode X ms/tok (D t/s)"
-#   maya (glm)                 : "glm prefill: N tokens in Tms (P tok/s)" + "glm stat: decode X ms/tok (D tok/s)"
-#   every engine               : "[maya] done: N tokens in S s (D tok/s) (stop|cancel|error, ...), expert cache H% hit"
-#   maya-ik2 (no prefill rate) : "[maya] reading the prompt: 8,192 of 16,885 tokens, 6 s so far" - the furthest line
+# Engine dialects write speed lines, and they differ; all are handled:
+#   maya / maya-ds4 / maya-hy4 / maya-mm3 : "serve: prompt N = r reused + x read in T ms (P tok/s), G generated in T ms (D tok/s)"
+#   maya-qwen4moe                : "qwen4moe serve: prompt N tokens (R reused) in T ms, P tok/s; decode G in T ms, D tok/s"
+#   maya-ling                    : "ling prompt: tok=N ... total=Tms (P t/s)" + "ling stat: decode X ms/tok (D t/s)"
+#   maya (glm)                     : "glm prefill: N tokens in Tms (P tok/s)" + "glm stat: decode X ms/tok (D tok/s)"
+#   every engine                   : "[maya] done: N tokens in S s (D tok/s) (stop|cancel|error, ...), expert cache H% hit"
+#   maya-ik2 (no prefill rate)     : "[maya] reading the prompt: 8,192 of 16,885 tokens, 6 s so far" - the furthest line
 #                                before the answer starts is the read; quantized to the print interval, so it is a
 #                                coarser number than the engines that time the read themselves.
 # -Dir takes several run folders, and every row carries the version its folder was running: numbers from two
@@ -30,6 +31,10 @@ function Agg($tok, $ms) { if ($ms -gt 0) { 1000.0 * $tok / $ms } else { $null } 
 $rxServe = [regex]'prompt (?<pt>\d+) tokens = (?<re>\d+) reused \+ (?<rd>\d+) read in (?<ptms>\d+) ms \((?<ps>[\d.]+) tok/s\), (?<gt>\d+) generated in (?<gtms>\d+) ms \((?<ds>[\d.]+) tok/s\)(?:; CPU lane (?<lane>[\d.]+)% of the experts)?'
 $rxLingPrompt = [regex]'ling prompt: tok=(?<n>\d+) pos0=\d+ B=\d+ P=\d+ total=(?<ms>[\d.]+)ms \(compute=[\d.]+ms warm=[\d.]+ms, (?<ps>[\d.]+) t/s\)'
 $rxGlmPrefill = [regex]'glm prefill: (?<n>\d+) tokens in (?<ms>[\d.]+) ms \((?<mpt>[\d.]+) ms/token, (?<ps>[\d.]+) tok/s\)'
+#   maya-qwen4moe          : "qwen4moe serve: prompt N tokens (R reused) in T ms, P tok/s; decode G tokens in T ms,
+#                            D tok/s; <how stopped>; drafts A of B accepted" - one line for both halves, with the
+#                            reused part named rather than subtracted, so what it read is N - R.
+$rxQ4Serve = [regex]'qwen4moe serve: prompt (?<pt>\d+) tokens \((?<re>\d+) reused\) in (?<ptms>[\d.]+) ms, (?<ps>[\d.]+) tok/s; decode (?<gt>\d+) tokens in (?<gtms>[\d.]+) ms, (?<ds>[\d.]+) tok/s'
 $rxStatDecode = [regex]'stat: decode (?<mpt>[\d.]+) ms/tok \((?<ds>[\d.]+) (?:tok|t)/s\)'
 $rxDone = [regex]'\] done: (?<gt>[\d,]+) tokens in (?<sec>[\d,.]+) s \((?<ds>[\d.]+) tok/s\) \((?<how>stop|cancel), cancel=(?<cancel>True|False)\)(?:, expert cache (?<hit>[\d.]+)% hit)?'
 $rxCtx = @([regex]'context ([\d,]+) tokens', [regex]'ctx=(\d+)', [regex]'\((\d+) ctx\)', [regex]'"--max-context",\s*"(\d+)"')
@@ -53,7 +58,9 @@ function Split-Requests([string]$t) {
 $rows = foreach ($d in $Dir) {
   $ver = if (Test-Path (Join-Path $d 'VERSION')) { (Get-Content (Join-Path $d 'VERSION') -Raw).Trim() } else { '?' }
  foreach ($log in Get-ChildItem "$d\maya-*.log" | Where-Object { $_.Name -notmatch 'setup|mtp-calibration' }) {
-  $txt = Get-Content $log.FullName -Raw
+  $txt = Get-Content $log.FullName -Raw     # a 0-byte log - Maya makes the file before the engine writes a line, and
+  if ($null -eq $txt -or $txt.Trim() -eq '') {   #  a run that died at once leaves one behind - is $null, not '', and
+    Write-Warning "$($log.Name): nothing in it, skipped"; continue }   #  nothing downstream can be asked of it
   $jsonPath = Join-Path $d ($log.BaseName + '.json')
   $json = if (Test-Path $jsonPath) { Get-Content $jsonPath -Raw } else { '' }
   $src = $txt + "`n" + $json
@@ -64,15 +71,16 @@ $rows = foreach ($d in $Dir) {
   $engine = ([regex]'([a-z0-9]+) serve: prompt').Matches($txt) | Select-Object -First 1 | ForEach-Object { $_.Groups[1].Value }
   if (-not $engine) { $engine = ([regex]'([a-z0-9\-]+)\.exe').Match($json).Groups[1].Value }
   if (-not $engine) {   # no config left (model management deletes it) and no serve line: the record dialect says it
-    foreach ($d in 'glm', 'ling', 'ds4', 'hy4') {
-      if ($txt -match "(?m)^\s*$d (?:stat|prompt|prefill):") { $engine = if ($d -eq 'glm') { 'maya' } else { "maya-$d" }; break }
+    foreach ($rec in 'glm', 'ling', 'ds4', 'hy4') {   # ($rec, not $d: $d is the run folder the outer loop is walking,
+      if ($txt -match "(?m)^\s*$rec (?:stat|prompt|prefill):") { $engine = if ($rec -eq 'glm') { 'maya' } else { "maya-$rec" }; break }   #  and taking it over here silently repoints that loop)
     }
   }
   $files = @($rxModel.Matches($src) | ForEach-Object { $_.Groups[1].Value } |
              Where-Object { $_ -notmatch 'refusal|mmproj|dspark|calibration|\.bin$|tokenizer' } | Select-Object -Unique -First 2)
   $quant = ([regex]'"quant":\s*"([^"]+)"').Match($json).Groups[1].Value
   $fam = @{ ds4 = 'deepseek-v41-flash'; hy4 = 'hy4-flash'; 'maya-ik2' = 'inkling-2-mini'
-            'maya-ling' = 'ling-3.2-air'; maya = 'glm-5.3-flash' }
+            'maya-ling' = 'ling-3.2-air'; maya = 'glm-5.3-flash'
+            qwen4moe = 'qwen4-35b-a3b'; mm3 = 'minimax-m3.1-flash' }
   $model = if ($nameM.Success) { $nameM.Groups[1].Value }
            elseif ($fam.ContainsKey($engine)) { $fam[$engine] }
            elseif ($files.Count) { $files[0] }
@@ -97,6 +105,11 @@ $rows = foreach ($d in $Dir) {
     $n = [int]$m.Groups['n'].Value; $ms = [double]$m.Groups['ms'].Value; $ps = [double]$m.Groups['ps'].Value
     if ($n -ge $MinRead) { $pTok += $n; $pMs += $ms; $pRates += $ps } elseif ($n -gt 0) { $pSkipped++ }
   }
+  foreach ($m in $rxQ4Serve.Matches($txt)) {   # qwen4moe names the reused part instead of subtracting it, and the
+    $n = [int]$m.Groups['pt'].Value - [int]$m.Groups['re'].Value    # MinRead rule has to be applied to what it
+    $ms = [double]$m.Groups['ptms'].Value; $ps = [double]$m.Groups['ps'].Value   # actually read, not to the prompt
+    if ($n -ge $MinRead) { $pTok += $n; $pMs += $ms; $pRates += $ps } elseif ($n -gt 0) { $pSkipped++ }
+  }
   # ---- the server's own prompt-read progress, used ONLY for an engine that prints no prefill rate of its own
   # (maya-ik2).  Its clock counts the whole prompt, not the new tokens, so a cache-served prompt reads fast: the
   # engines that time the read themselves are never asked, and their records stand.
@@ -115,6 +128,7 @@ $rows = foreach ($d in $Dir) {
     $pTok = $qTok; $pMs = $qMs; $pRates = $qRates; $progressOnly = $true
   }
   $engDec = @($rxStatDecode.Matches($txt) | ForEach-Object { [double]$_.Groups['ds'].Value })
+  $engDec += @($rxQ4Serve.Matches($txt) | ForEach-Object { [double]$_.Groups['ds'].Value })  # qwen4moe names its own
 
   $stopTok = 0.0; $stopSec = 0.0; $genSec = 0.0; $rates = @(); $cancels = 0; $hits = @(); $lanes = @()
   foreach ($m in $serve) { $lanes += [double]$m.Groups['lane'].Value }
