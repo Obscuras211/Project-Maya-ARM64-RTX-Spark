@@ -12,8 +12,8 @@ recognise, the wrong turns, and the checks that settled each question.
 
 ## How the refs are laid out (7 December 2026)
 
-One branch: **`windows-arm64`**, the fork's rolling port line, currently standing on upstream **v1.2.4**.  Each release
-is a **tag** — `v1.1.74-arm64`, `v1.1.81-arm64`, `v1.1.86-arm64`, and v1.2.4's once its re-benchmarks are written up —
+One branch: **`windows-arm64`**, the fork's rolling port line, currently standing on upstream **v1.2.8**.  Each release
+is a **tag** — `v1.1.74-arm64`, `v1.1.81-arm64`, `v1.1.86-arm64`, `v1.2.8-arm64` —
 and tags, not branches, are what About › Updates fast-forwards between, so a release stays reachable however the
 branches get renamed.
 
@@ -22,6 +22,44 @@ Sections below name the branches as they were called at the time.  Two of them a
 reachable from the tags above.  Where an old passage gives a command worth running today, it names the tag: for
 example `git diff --stat v1.1.74..v1.1.74-arm64` for the eight files, rather than a diff against a branch that has
 since moved on to a newer upstream.
+
+## Carried onto upstream v1.2.8 (2026-12-12) — `v1.2.8-arm64`
+
+Branch `windows-arm64`, released as `v1.2.8-arm64`: the carry (`9618a992`) plus the eight commits this release adds on
+top of it.
+Upstream has since moved to v1.2.14; the next port is planned from v1.2.15, whose Qwen4 CUDA speed work is the
+reason to go.
+
+**Two engines came to this platform that could not run on it before.**
+
+- **`maya-qwen4moe` (Qwen4-35B-A3B) on an integrated device.** The plan capped the GPU's weights by the *host* RAM
+  window — on this chip a slice of the very pool the GPU already holds — so the engine planned 555 MiB of weights onto
+  a device reporting 96 GiB and loaded a model that could not answer (`6878a92f`). A device that shares one pool is
+  now planned from its own free memory, leaving `max(reserve, max(8 GiB, 8 % of RAM))`: the rule GLM and DeepSeek
+  already keep on this hardware, with the host figure no longer allowed to cap the plan.
+- **`--vram-reserve-mib` answered, `--profile` accepted** (`a9e907e0`). The engine took the reserve flag and ignored
+  it, so Maya's `--reserve-gb` reached Qwen4 as a no-op.
+- **The kernel switches are reachable, and reported** (`ea3a8090`): `--gpu-scale off|auto|on` and `--moe-wide on|off`
+  as engine flags rather than environment-only, and the start-up line names both —
+  `backend cuda: (…, fast on, scale off, wide on)`. That line is the reason: four runs believed they had tested a
+  switch and had run the default every time. Neither switch moved anything measurable here, and upstream's own rule
+  leaves `auto` off below 80 compute units — this GPU has 48.
+- **`maya-mm3` (MiniMax-M3.1-Flash) ports, and runs to 192K context on this PC** (`6f316670`, `19f54afa`). The
+  residency plan asked the driver for every expert in the pool, layer by layer in file order; on a unified device the
+  driver refuses partway, and the copy of what it had promised then failed and killed the start. It now takes what the
+  driver gives, keeps a working set's room free (10 % of RAM, clamped 4–16 GiB, above the reserve), walks down a
+  halving ladder, and says in plain words what it gave up. An out-of-memory *during the copy* is no longer fatal: no
+  experts stay resident, the model loads, and it answers from host memory. **192K is what it runs here today** — 256K
+  and above still fail in the pinned host pool, which is not fixed. It is offered as good enough, not as fast: 13.6
+  tok/s, because at 192K only 5 of its 57 MoE layers hold enough experts to keep routing on the GPU.
+- **The loop guard names the word it caught** (`8804f0eb`). A degenerating thought and a page of `</div>` printed the
+  identical sentence; the word was the only thing separating them and it was discarded. Detector behaviour is
+  unchanged — this is reporting, not tuning.
+- **`tools/arm64-speed-report.ps1` sees both new engines, and survives an empty log.** It stopped dead at the first
+  0-byte `maya-*.log` (Maya creates the file before the engine writes, so a run that dies at once leaves one), and it
+  knew neither `qwen4moe serve:` nor the reused-count form Qwen4 writes its prompt read in — so the two engines this
+  release adds could not be put in the table it generates. The loop over the record dialects also took over `$d`, the
+  run folder the outer loop was walking; nothing reads it afterwards today, which is exactly why it is worth naming.
 
 ## Carried onto upstream v1.1.86 (2026-11-29) — `v1.1.86-arm64`
 
