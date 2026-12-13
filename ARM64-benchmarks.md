@@ -1,4 +1,4 @@
-# Project Maya v1.1.84 / 1.1.86 on Windows on ARM: measured speeds
+# Project Maya v1.1.84 / 1.1.86 / 1.2.8 on Windows on ARM: measured speeds
 
 Machine: HP OmniBook X, Windows 11 ARM64, NVIDIA RTX Spark (N1X): 20-core Grace CPU (ARMv9.2, 10x Cortex-X925 + 10x Cortex-A725, 1.7 GHz base / 4 GHz boost, 16 MB L3 + 16 MB L4, 45 W configurable to 80 W), Blackwell GPU, 6,144 CUDA cores (741 MHz base / 2,346 MHz boost, fifth-generation tensor cores), 128 GB unified LPDDR5X on a 256-bit bus at 300.8 GB/s, and a 55 TOPS NPU that is left alone (it reports no CUDA compute capability). CUDA 13.5 ARM64.
 Every engine compiled from untouched source on this PC (setup.py step 2, clang-cl for the CPU backend).
@@ -7,15 +7,22 @@ Numbers are read out of the model logs the server writes, with no bench harness 
 | model | quant | maya | engine | context | requests | tokens | minutes | **decode avg** | median | 10th pct | best | decode (engine) | **prefill avg** | median | prefill runs | expert cache |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | deepseek-v41-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.84 | ds4 | not logged | 6 | 123,832 | 128.2 | **17.4** | 14.2 | 13.5 | 21.8 | n/a | **492.8** | 489.8 | 3 | 99.9 |
+| deepseek-v41-flash | ds4 | 1.1.86 | ds4 | not logged | 8 | 88,468 | 62.1 | **28.1** | 18.5 | 15.1 | 38.7 | n/a | **394.8** | 188.0 | 4 | 99.8 |
+| glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 1048576 | 1 | 16,421 | 11.8 | **23.6** | 23.6 | 23.6 | 23.6 | 23.49 | **629.2** | 629.0 | 1 | 100.0 |
+| glm-5.3-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.86 | maya | 32768 / 131072 / 1048576 | 19 | 266,818 | 245.8 | **18.5** | 19.8 | 18.4 | 22.3 | 19.78 | **139.0** | 432.0 | 25 | 100.0 |
+| glm-5.3-flash | CYBER-FROST-3.8-PS | 1.1.86 | maya | not logged | 5 | 62,450 | 23.6 | **44.8** | 41.6 | 33.4 | 61.0 | n/a | **819.1** | 578.8 | 3 | 100.0 |
 | glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 131072 | 1 | 11,486 | 7.4 | **28.2** | 28.2 | 28.2 | 28.2 | 28.19 | **762.3** | 717.0 | 2 | 100.0 |
+| glm-5.3-flash | Maya-XS-IQ1_S | 1.1.84 | maya | 131072 | 29 | 171,598 | 110.8 | **28.2** | 28.1 | 27.7 | 35.1 | 27.99 | **705.8** | 702.0 | 64 | 100.0 |
 | glm-5.3-flash | maya-s-v2-iq2_xxs | 1.1.84 | maya | 32768 / 131072 | 6 | 192,918 | 155.8 | **21.5** | 21.4 | 21.3 | 22.3 | 21.51 | **729.0** | 721.0 | 11 | 100.0 |
-| glm-5.3-flash | maya-xs-iq1_s | 1.1.84 | maya | 131072 | 29 | 171,598 | 110.8 | **28.2** | 28.1 | 27.7 | 35.1 | 27.99 | **705.8** | 702.0 | 64 | 100.0 |
+| hy4-flash | hy4-flash-maya-m | 1.1.86 | hy4 | 98304 | 3 | 20,128 | 13.1 | **25.7** | 24.2 | 18.4 | 29.4 | n/a | **547.7** | 547.7 | 1 | n/a |
 | hy4-flash | hy4-flash-maya-l | 1.1.84 | hy4 | 131072 | 8 | 91,527 | 60.6 | **26.2** | 23.1 | 20.7 | 34.4 | n/a | **615.0** | 726.8 | 5 | 100.0 |
+| inkling-2-mini | inkling-2-mini | 1.1.86 |  | 262144 | 10 | 53,261 | 17 | **52.4** | 46.5 | 44.8 | 58.7 | n/a | **n/a** | n/a | 0 | 100.0 |
 | inkling-2-mini | Maya-L | 1.1.86 | maya-ik2 | 262144 | 2 | 5,966 | 2.3 | **53.6** | 53.0 | 53.0 | 54.8 | n/a | **1,365.3** | 1,365.3 | 2 | 100.0 |
 | inkling-2-mini | Maya-L | 1.1.84 | maya-ik2 | 262144 | 14 | 35,608 | 15.1 | **55.2** | 48.5 | 43.1 | 69.1 | n/a | **1,097.2** | 1,179.8 | 12 | 100.0 |
 | ling-3.2-air | Ling-3.2-air-Maya-L | 1.1.84 | maya-ling | 131072 | 8 | 95,318 | 38.6 | **42.3** | 40.7 | 37.3 | 51.1 | 40.72 | **846.6** | 726.0 | 15 | n/a |
+| qwen4-35b-a3b | UD-Q8_K_XL | 1.2.8 | qwen4moe | 131072 | 18 | 127,288 | 39.1 | **60.3** | 60.9 | 55.8 | 66.9 | 57.50 | **630.7** | 397.3 | 18 | n/a |
 
-Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.84 from `maya-ds4.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-s-v2-iq2_xxs.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-xs-iq1_s.log`, `hy4-flash` v1.1.84 from `maya-hy4-flash-maya-l.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.84 from `maya-inkling-2-mini.log`, `ling-3.2-air` v1.1.84 from `maya-ling-3.2-air-maya-l.log`.
+Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.84 from `maya-ds4.log`, `deepseek-v41-flash` v1.1.86 from `maya-ds4.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-s-v2-iq2_xxs.log`, `glm-5.3-flash` v1.1.86 from `maya-cyber-frost.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-s-v2-iq2_xxs.log`, `hy4-flash` v1.1.86 from `maya-hy4-flash-maya-m.log`, `hy4-flash` v1.1.84 from `maya-hy4-flash-maya-l.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.84 from `maya-inkling-2-mini.log`, `ling-3.2-air` v1.1.84 from `maya-ling-3.2-air-maya-l.log`, `qwen4-35b-a3b` v1.2.8 from `maya-qwen4-ud-q8_k_xl.log`.
 
 ## How each number is made
 
@@ -35,7 +42,10 @@ Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.
 - Prefill at a small prompt is dominated by fixed costs, which is why the small records are excluded rather than averaged in.
 - `maya-cyber-frost.log` (v1.1.84): left out of the table - no completed request in it. 1 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
 - `maya-ling-3.2-air-maya-l.log` (v1.1.86): left out of the table - no completed request in it. 0 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
+- `maya-minimax-maya-xs.log` (v1.2.8): left out of the table - no completed request in it. 0 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
+- `maya-maya-s-v2-iq2_xxs.log` (v1.1.86): 4 request(s) were cancelled or produced nothing and are excluded.
 - `maya-maya-s-v2-iq2_xxs.log` (v1.1.84): 2 request(s) were cancelled or produced nothing and are excluded.
+- `maya-inkling-2-mini.log` (v1.1.86): this engine logs no per-request prefill rate, so prefill is not reported for it.
 - `maya-inkling-2-mini.log` (v1.1.86): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
 - `maya-inkling-2-mini.log` (v1.1.84): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
 - `maya-inkling-2-mini.log` (v1.1.84): 1 request(s) were cancelled or produced nothing and are excluded.
