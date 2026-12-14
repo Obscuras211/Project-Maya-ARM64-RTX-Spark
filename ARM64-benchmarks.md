@@ -49,3 +49,29 @@ Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.
 - `maya-inkling-2-mini.log` (v1.1.86): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
 - `maya-inkling-2-mini.log` (v1.1.84): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
 - `maya-inkling-2-mini.log` (v1.1.84): 1 request(s) were cancelled or produced nothing and are excluded.
+
+## v1.2.16 on Windows on ARM: measured speeds (13 Dec 2026)
+
+Benchmed with `START-MAYA.bat --bench` (greedy, thinking off, 3 x 256-token answers and 3 x 2K / 3 x 8K
+prompts) on the RTX Spark N1X box, driver 621.47, CUDA 13.5, sm_121, 128 GB unified memory.  The biggest
+quant that fits this machine is benched, so the ARM64 release carries a baseline worth beating.
+
+| model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
+|---|---|---|---|---|---|---|---|---|
+| qwen4-35b-a3b | UD-Q8_K_XL | 1.2.16 | qwen4moe | 131072 | **69.0** (59.3-83.8) | 2,314 | 2,761 | mtp+lookup, 85% |
+| qwen4-35b-a3b | FITQ-4.0bpw | 1.2.16 | qwen4moe | 131072 | **165.8** (143.0-194.5) | 4,139 | 3,886 | mtp+lookup, 85% |
+| deepseek-v41-flash | Maya-XS (IQ1_S/IQ2_XXS + Engram Q6_K) | 1.2.16 | ds4 | 262144 | **40.0** (27.8-40.7) | 406 | 851 | DSpark, 86% |
+| glm-5.3-flash | Maya-S v2 IQ2_XXS | 1.2.16 | maya | 131072 | **23.5** (23.4-23.7) | 645 | 787 | none |
+| glm-5.3-flash | Maya-S v2 IQ2_XXS | 1.2.16 | maya | 32768 | **24.0** (23.9-24.2) | 649 | 787 | none |
+| inkling-2-mini | Maya-L NVFP4 | 1.2.16 | ik2 | 131072 | **101.5** (74.0-125.2) | 1,303 | 1,316 | drafter, 68% |
+| hy4-flash | Maya-L | 1.2.16 | hy4 | 131072 | **29.7** (23.5-29.8) | 660 | 734 | mtp+DFly2, 79% |
+| ling-3.2-air | Maya-L | 1.2.16 | ling | 131072 | **67.5** (66.6-70.8) | 1,628 | 1,516 | drafter, 62% |
+| minimax-m3.1-flash | Maya-XS | 1.2.8 | mm3 | 131072 | **13.6** (13.4-14.5) | 290 | - | none |
+
+The MiniMax row is the v1.2.8 measurement, carried forward: the engine is unchanged in this range (3 commits
+upstream, none on its CUDA path) and the model was not re-downloaded for this port, so it has not been
+re-measured at 1.2.16.  MiniMax-M3.1-Flash works on this platform up to 192K context; beyond that the
+host-pool limit still applies (see ARM64-changes.md).
+
+Method notes, including the earlier measurements these rows sit against and why they are not all the same
+kind of number, are in Maya-port/notes/v1.2.16-arm64--bench-record.md.

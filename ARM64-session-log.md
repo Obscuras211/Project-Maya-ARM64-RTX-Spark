@@ -271,3 +271,26 @@ configure dies in two seconds with
 
 Maya sees it, clears the cache and builds the whole thing, so the run goes on and finishes - but "delete `.venv` and
 try again" always means deleting the build folders with it.
+
+## 13 Dec 2026 - v1.2.16-arm64 (the port onto upstream v1.2.16)
+
+Rebased the fork's Windows-on-ARM work onto upstream `v1.2.16` (564 commits past v1.2.8) as
+`windows-arm64-1.2.16`, resolving our changes into upstream's rewrites of the same functions:
+
+- `setup.py`: kept upstream's #1678 fix (vswhere sorted by install version, not by mtime) AND our arm64
+  toolchain selection, so the ARM64 C++ tools component and `vcvarsarm64.bat` are asked for first and a PC
+  holding only the x64 tools still falls back to them.  Upstream's JSON discovery pass returned nothing on
+  an ARM PC without the ARM64 component and stopped there; an empty answer now falls through to the
+  per-architecture queries.  19 tests green (`tools/test_setup_vswhere.py`), including a new ARM64 test.
+- `q4_gpu_caps.h` / `q4_dev_backend.cpp` / `gpu/q4g_backend.cu`: upstream's `MAYA_Q4_GPU_SCALE=auto`
+  default kept, our `--gpu-scale` / `--moe-wide` flags and the start-up line naming both kept on top
+  (`scale auto:off, wide on`).  `moe_wide_` now calls the same function the log line names.
+  Our v1.2.8 `gx`-declaration fix is obsolete and was dropped: upstream declares `gx` for CUDA too.
+- Measured on this box at 128K (256K on DeepSeek): see the v1.2.16 table in ARM64-benchmarks.md.  Qwen4
+  69.0 (was 50.2 same method); FITQ-4.0bpw 165.8; DS4 40.0; GLM Maya-S 23.5; Inkling 101.5; Hy4 29.7;
+  Ling 67.5.  Qwen4 switch A/B on the ported build: `--moe-wide off` costs ~20% of decode, `--gpu-scale on`
+  changes nothing at 48 SMs, prefill is unaffected by either - so `auto` (off here) stays correct.
+- Verified on the engine's own start-up line, not assumed: `sm_121, 48 SMs, L2 24 MiB, smem 99 KiB, fast on,
+  scale auto:off, wide on` and `weights 37361 MiB in VRAM ... (integrated, one pool ...)` - the v1.2.8
+  integrated-device weight plan still holds after upstream rewrote that planner underneath it.
+- MiniMax: unchanged in this range, not re-measured, row carried from v1.2.8.
