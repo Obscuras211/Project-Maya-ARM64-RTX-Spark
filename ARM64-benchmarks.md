@@ -104,13 +104,13 @@ re-runs setup and rebuilds it; only a hand-swapped binary keeps the stale one.  
 
 Upstream v1.2.18 and v1.2.19 in one port: DeepSeek's shared-versus-carve-out memory rule on Linux AMD APUs (ds4_prompt_mem.hpp, MAYA_DS4_UMA_CAP) and GLM's Windows multi-GPU event wait (oversleep, trailing sleep, spin-count overflow), plus README rows for DeepSeek-V4.1-Flash-1214. Ten commits, 17 files, +415/-64 over v1.2.17. Merged forward onto windows-arm64-1.2.17 at 56eea86a, so every published tag stays a fast-forward ancestor of this one.
 
-Engines rebuilt here, START-MAYA.bat --bench, greedy, thinking off, medians:
+Engines rebuilt here, START-MAYA.bat --bench, greedy, thinking off, medians, DeepSeek and Qwen4 re-benched three times and the median of the three taken:
 
 | engine | quant | v1.2.17 | v1.2.19 | prefill 2K / 8K |
 |---|---|---|---|---|
-| glm-5.3-flash | Maya-S v2 iq2_xxs, 128K | 23.5 (23.4-23.7) | **24.1** (24.0-24.2) | 646 / 786 |
-| deepseek-v41-flash 1214 | Maya-XS, 256K | 39.0 (29.2-45.2) | **38.2** (29.3-45.0) | 408 / 825 |
-| qwen4-35b-a3b | Q8XL, 128K | 72.1 (62.6-84.8) | **68.1** (65.6-82.7) | 2,267 / 2,462 |
+| glm-5.3-flash | Maya-S v2 iq2_xxs, 128K | 23.5 | **24.1** | 646 / 786 |
+| deepseek-v41-flash 1214 | Maya-XS, 256K | 39.0 | **38.2** | 399 / 833 |
+| qwen4-35b-a3b | Q8XL, 128K | 72.1 | **68.0** | 2,141 / 2,447 |
 
 Parity inside this box's noise floor on all three, which is the expected result: the GLM fixes are multi-GPU event waits and this machine has one GPU, and the DeepSeek rule concerns a Linux AMD carve-out. Both engines compile and run, and nothing regressed.
 
