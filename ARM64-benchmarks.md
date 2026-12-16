@@ -99,3 +99,21 @@ One trap found and worth knowing: a pack built by v1.2.16 and left in place unde
 drafter - `DSpark none, 32% of drafts accepted`, 19.6 tok/s instead of 40.6 - with no error.  The 1.2.17 packer
 builds a different pack (48,529 tensors in 6 files, was 48,795 in 7).  `START-MAYA.bat` / About > Updates
 re-runs setup and rebuilds it; only a hand-swapped binary keeps the stale one.  Fix by re-running --setup.
+
+## v1.2.19 on Windows on ARM: measured speeds (16 Dec 2026)
+
+Upstream v1.2.18 and v1.2.19 in one port: DeepSeek's shared-versus-carve-out memory rule on Linux AMD APUs (ds4_prompt_mem.hpp, MAYA_DS4_UMA_CAP) and GLM's Windows multi-GPU event wait (oversleep, trailing sleep, spin-count overflow), plus README rows for DeepSeek-V4.1-Flash-1214. Ten commits, 17 files, +415/-64 over v1.2.17. Merged forward onto windows-arm64-1.2.17 at 56eea86a, so every published tag stays a fast-forward ancestor of this one.
+
+Engines rebuilt here, START-MAYA.bat --bench, greedy, thinking off, medians:
+
+| engine | quant | v1.2.17 | v1.2.19 | prefill 2K / 8K |
+|---|---|---|---|---|
+| glm-5.3-flash | Maya-S v2 iq2_xxs, 128K | 23.5 (23.4-23.7) | **24.1** (24.0-24.2) | 646 / 786 |
+| deepseek-v41-flash 1214 | Maya-XS, 256K | 39.0 (29.2-45.2) | **38.2** (29.3-45.0) | 408 / 825 |
+| qwen4-35b-a3b | Q8XL, 128K | 72.1 (62.6-84.8) | **68.1** (65.6-82.7) | 2,267 / 2,462 |
+
+Parity inside this box's noise floor on all three, which is the expected result: the GLM fixes are multi-GPU event waits and this machine has one GPU, and the DeepSeek rule concerns a Linux AMD carve-out. Both engines compile and run, and nothing regressed.
+
+DeepSeek came up with `CPU lane 0.0% of the experts` and `DSpark on, 84% of drafts accepted`, so upstream's memory work did not change the N1X path; Qwen4 still plans through the unified rule (backend budget 97,320 MiB, 37,361 MiB resident) with wide on, scale auto:off. Setup reused the existing DeepSeek pack instead of rebuilding it and re-ran the drafter calibration on its own: 31.7 against 19.8 tokens/s (+60%).
+
+Two upstream pull requests came out of this range: #1767 (Windows on ARM build, tools, device probe, x86-only guards; 13 files) and #1768 (Qwen4's unified-memory budget must not be capped by host MemAvailable; 1 file, +18/-3). The before-and-after for #1768 came from stripping this port back to plain upstream and adding one file at a time - a ladder that first misled us, because copying a file preserves its old timestamp and ninja declines to recompile it: four "no change" results were stale objects, not absent effects.
