@@ -294,3 +294,13 @@ Rebased the fork's Windows-on-ARM work onto upstream `v1.2.16` (564 commits past
   scale auto:off, wide on` and `weights 37361 MiB in VRAM ... (integrated, one pool ...)` - the v1.2.8
   integrated-device weight plan still holds after upstream rewrote that planner underneath it.
 - MiniMax: unchanged in this range, not re-measured, row carried from v1.2.8.
+
+## 15 Dec 2026 - v1.2.17-arm64 (DeepSeek-V4.1-Flash-1214 on this box)
+
+- Ported by **merging upstream forward** (v1.2.16 -> v1.2.17, 91 commits): zero conflicts, zero fork commits
+  edited, and the update path from v1.1.74/81/86/1.2.8/1.2.16-arm64 verified intact.  Last release needed a
+  repair merge for exactly this; merging forward is now the method.
+- DeepSeek 1214 Maya-XS downloaded (259 GB) and benched at 256K beside 1017 on the same build: speed-neutral,
+  identical expert residency, both drafters on.  1017 kept on disk so the pair stays comparable.
+- Stale-pack trap documented above (drafter silently off: 40.6 -> 19.6 tok/s).
+- Qwen4, DeepSeek both compile for sm_121 on this release.

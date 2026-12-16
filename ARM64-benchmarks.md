@@ -75,3 +75,27 @@ host-pool limit still applies (see ARM64-changes.md).
 
 Method notes, including the earlier measurements these rows sit against and why they are not all the same
 kind of number, are in Maya-port/notes/v1.2.16-arm64--bench-record.md.
+
+## v1.2.17 on Windows on ARM: measured speeds (15 Dec 2026)
+
+Upstream v1.2.17 adds one thing that runs here: DeepSeek-V4.1-Flash-1214. Every other engine is unchanged in
+this range and its v1.2.16 numbers above still stand (the Qwen4 engine was rebuilt on 1.2.17 and compiles
+clean; it was not re-benched).  Ported by merging upstream forward rather than rebasing, so no fork commit was
+edited and every earlier arm64 tag is still a fast-forward ancestor of this one.
+
+| model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
+|---|---|---|---|---|---|---|---|---|
+| deepseek-v41-flash **1214** | Maya-XS | 1.2.17 | ds4 | 262144 | **39.0** (29.2-45.2) | 416 | 862 | DSpark, 87% |
+| deepseek-v41-flash 1017 | Maya-XS | 1.2.17 | ds4 | 262144 | **40.6** (30.0-45.5) | 418 | 793 | DSpark, 85% |
+
+Same box, same build, same prompts (all ten scenario hashes verified identical between the two runs), same
+expert placement (`CPU lane 0.0% of the experts` on both): the new checkpoint is **speed-neutral** here, within
+noise.  Quality was compared on the same three greedy scenarios plus the cross-domain reasoning probe used for
+the Qwen4 quant comparison: both answered in the right format with no fabrication; 1017 was more accurate on
+the Jung-astrology link, 1214 answered the "which pairs have no connection" question explicitly and hedged the
+rest.  At one bit per weight, neither hallucinated outright.
+
+One trap found and worth knowing: a pack built by v1.2.16 and left in place under v1.2.17 loads but loses its
+drafter - `DSpark none, 32% of drafts accepted`, 19.6 tok/s instead of 40.6 - with no error.  The 1.2.17 packer
+builds a different pack (48,529 tensors in 6 files, was 48,795 in 7).  `START-MAYA.bat` / About > Updates
+re-runs setup and rebuilds it; only a hand-swapped binary keeps the stale one.  Fix by re-running --setup.
