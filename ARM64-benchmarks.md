@@ -117,3 +117,56 @@ Parity inside this box's noise floor on all three, which is the expected result:
 DeepSeek came up with `CPU lane 0.0% of the experts` and `DSpark on, 84% of drafts accepted`, so upstream's memory work did not change the N1X path; Qwen4 still plans through the unified rule (backend budget 97,320 MiB, 37,361 MiB resident) with wide on, scale auto:off. Setup reused the existing DeepSeek pack instead of rebuilding it and re-ran the drafter calibration on its own: 31.7 against 19.8 tokens/s (+60%).
 
 Two upstream pull requests came out of this range: #1767 (Windows on ARM build, tools, device probe, x86-only guards; 13 files) and #1768 (Qwen4's unified-memory budget must not be capped by host MemAvailable; 1 file, +18/-3). The before-and-after for #1768 came from stripping this port back to plain upstream and adding one file at a time - a ladder that first misled us, because copying a file preserves its old timestamp and ninja declines to recompile it: four "no change" results were stale objects, not absent effects.
+## v1.2.30 on Windows on ARM: NemoChonk (Mistral 5 Nano) on this box (18 Dec 2026)
+
+Three sizes of `maya-nemochonk` (NemoChonk-Nano-95B-A7B-Preview: 95.2 B total, 6.7 B active, 512 experts
+top-10, 40 blocks - 32 GDP plus 8 sparse-MQA - MTP built into the model).  `--bench`, greedy, thinking on.
+Rows marked plain were measured with `--drafting off`.
+
+| model | quant | maya | context | **decode** | range | prefill 2K | prefill 8K |
+|---|---|---|---|---|---|---|---|
+| Mistral 5 Nano | Maya-S (IQ2_M, 36 GB) | 1.2.30 | 1,024K | **60.5** | 52.3-115.9 | 1,384 | 1,115 |
+| Mistral 5 Nano | Maya-M (IQ3_S, 42.8 GB) | 1.2.30 | 131K | **61.6** | 54.2-62.9 | 1,457 | 1,248 |
+| Mistral 5 Nano | Maya-L (MXFP4, 55.8 GB) | 1.2.30 | 131K | **34.3** | 31.7-35.6 | 1,601 | 1,402 |
+| Mistral 5 Nano | Maya-M (IQ3_S) | 1.2.29 | 131K | **42.3** plain | 42.3-42.4 | 1,502 | 1,289 |
+| Mistral 5 Nano | Maya-L (MXFP4) | 1.2.29 | 131K | **25.5** plain | 25.4-25.7 | 1,617 | 1,403 |
+
+Every expert of all 14,336 stays resident on the device at all three sizes (`expert_slots=14336 ram_slots=0`);
+Maya-L holds all 40 layers, about 50.9 GiB.  Nothing spills to the host, so these are all-resident numbers.
+
+**The smaller quants are the faster ones here, and not by a small margin.**  Maya-M runs about 1.8x Maya-L's
+decode on the same box with the same engine, while Maya-L wins prefill.  Upstream sees the same inversion on an
+AMD Gorgon Halo APU (their own note: "Maya-M `46.2 tok/s`, +50% MTP decode over Maya-L"), so it is a property of
+the architecture and quant formats rather than of Windows on ARM.  The plain rows show why: with drafting off
+the numbers repeat to within 1%, and the gap between the formats is visible there too.
+
+For reference, the families already measured on this machine (each row on the release named, not re-run here):
+
+| family | model / quant | maya | **decode** | prefill 2K |
+|---|---|---|---|---|
+| Qwen | qwen4-35b-a3b FITQ | 1.2.19 | **165.8** | 4,139 |
+| Qwen | qwen4-35b-a3b Q8-XL | 1.2.19 | **68-72** | 2,000 |
+| DeepSeek | deepseek-1017 Maya-S | 1.2.19 | **40.6** | 1,459 |
+| DeepSeek | deepseek-1214 Maya-S | 1.2.19 | **38.2** | 1,536 |
+| Inkling | inkling-1321 TuningFit | 1.2.19 | **101.5** | 2,930 |
+| Ling | ling-3.2-air Maya-L | 1.2.19 | **67.5** | 1,628 |
+| GLM | glm-5.3-flash Maya-XS | 1.2.19 | **30.5** | 1,050 |
+| GLM | glm-5.3-flash Maya-S | 1.2.19 | **24.1** | 856 |
+| Hy | hy4-flash Maya-L | 1.2.19 | **29.7** | 660 |
+| MiniMax | minimax-m3.1-flash Maya-XS | 1.2.8 | **13.6** | 290 |
+| Mistral | nemochonk Maya-M | 1.2.30 | **61.6** | 1,457 |
+
+So Mistral 5 Nano sits between Qwen4-35B and DeepSeek-Flash in cost per token on this hardware, and it is the
+first model here that runs all 1,048,576 tokens of context with every expert resident.
+
+### Quality across the three quants
+
+Four greedy prompts (planning with justification, arithmetic, a false-premise trap, a borderline-knowledge
+question), identical text at every size, recorded in `Maya-port/quality/1230/` alongside the prompts and the
+runner so the comparison can be repeated verbatim.
+
+All three sizes: seven justified crossings; tau = 20 s, 5 tau = 100 s, I(0) = 1.2 mA; a clean refusal of the
+Marie Curie Literature trap with the two real prizes named; and a Jung answer that keeps "documented interest"
+separate from "astrology is validated".  **No difference in correctness between IQ2_M, IQ3_S and MXFP4 on this
+suite** - only in phrasing and length.  Four prompts is a smoke test, not a quality benchmark; the KL figures in
+the model card (Maya-M 0.0197 against the lossless Maya-L) are the real measure.

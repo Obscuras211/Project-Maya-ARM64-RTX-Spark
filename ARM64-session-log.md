@@ -304,3 +304,30 @@ Rebased the fork's Windows-on-ARM work onto upstream `v1.2.16` (564 commits past
   identical expert residency, both drafters on.  1017 kept on disk so the pair stays comparable.
 - Stale-pack trap documented above (drafter silently off: 40.6 -> 19.6 tok/s).
 - Qwen4, DeepSeek both compile for sm_121 on this release.
+
+## 18 Dec 2026 - v1.2.30 port, NemoChonk measured, and five wrong turns
+
+Ported upstream v1.2.29 and then v1.2.30 onto the branch line (clean merges, four engines building, all
+ancestry intact so About > Updates keeps working).  The nemochonk engine needed the spin-hint guard fixed to
+compile at all - compiler tested before architecture, so ARM64 MSVC reached `_mm_pause`.
+
+Downloaded all three Mistral 5 Nano quants (135 GB) and measured them: Maya-S 60.5, Maya-M 61.6, Maya-L 34.3
+decode, with all 14,336 experts resident at every size and Maya-L holding all 40 layers.  Ran the four-prompt
+greedy suite at each size: identical correctness, no confabulation, clean refusal of the false-premise trap.
+
+Then spent the afternoon trying to explain a gap that turned out not to exist.  A speed figure was misread -
+the prefill number belonged to a box with a discrete card bolted onto an APU, and the decode number to three
+V100s with the model split across them, while "149 tok/s on two RTX 5090s" is GLM-5.3-Flash, a different model
+with 18 B active.  Against the honest same-class row (Gorgon Halo alone, 46.2 / 1,383) this machine is slightly
+ahead on decode and on 2K prefill.  Two of my three earlier diagnoses were built on that misreading.
+
+What was actually found, measured rather than reasoned about: the expert kernel is not the bottleneck (four
+separate changes, four nulls, including the HIP-only kernels the CUDA build is gated out of, +0.7%), the
+drafter is where the variance lives (0% spread with drafting off, 40% with it on), prefill ignores every tuning
+knob offered (1,450-1,500 across five configs), and the machine is not thermally capped (37 W observed against
+a chassis that holds 75-80 W).  The ceiling is real and still unidentified.
+
+Two method lessons, both earned twice: an `#if` in front of a kernel is evidence of an intended difference and
+nothing more until it is measured; and absolute numbers do not survive a rebuild, so only alternating A/B inside
+one binary is a comparison.  The run ended with a 0x133 DPC watchdog crash mid-test - the same driver bug class
+as the old demo laptop - costing four minutes, no work, and reproducing once in three tries at the heaviest load.

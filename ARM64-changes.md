@@ -352,3 +352,41 @@ ignores its other per-PC files in `data/` one by one; these were added to `.giti
 - Not worth copying: the build directories and `.venv` (both regenerated, and their caches hold this machine's
   absolute CUDA and Visual Studio paths), and logs unless one is the failure you are chasing.
 - This file is the part to keep.  Even with nothing else, the port is eight files and each one's reason is above.
+
+---
+
+## v1.2.30-arm64 (18 Dec 2026) - the port onto upstream v1.2.30, and NemoChonk measured
+
+Merged upstream `v1.2.30` onto `windows-arm64-1.2.29` (`a32a5706`): clean merge, no conflicts.
+All four engines - `maya`, `maya-qwen4moe`, `maya-ds4`, `maya-nemochonk` - build from untouched source on this
+PC and run.  Against the `v1.2.30` tag the fork is **30 files**; every one is a compiler, toolchain,
+architecture-detection or device-enumeration fix, plus this fork's own record files.  Nothing here changes
+model math.
+
+**What the port carries now, that upstream does not have:**
+
+1. The ARM64 toolchain and build fixes (submitted upstream as **#1767**, still open).
+2. Qwen4's unified-pool predicate for devices whose host RAM figure is a carve-out *of* the GPU's pool
+   (**#1768**, still open) - the difference between Qwen4 loading and not loading on an N1X.
+3. `src/nemochonk/nc_cpu_moe.cpp` and `src/nemochonk/nc_threads.cpp`: the spin-hint guard tests the *compiler*
+   before the *architecture*, so MSVC on ARM64 reaches `_mm_pause` and `maya-nemochonk` will not compile at all.
+   Fixed here by checking `_M_ARM64` -> `__yield()` ahead of the x86 branch; upstream's own
+   `nc_cpu_iq_moe.cpp` already has the correct order.  Not yet submitted.
+
+**Mistral 5 Nano on this box.**  All three sizes run at 131,072 (and Maya-S at 1,048,576) with every one of the
+14,336 experts resident and no spill to host memory.  Decode: Maya-S 60.5, Maya-M 61.6, Maya-L 34.3 with
+drafting on; 42.3 and 25.5 plain.  The smaller quant is the faster one, matching upstream's own AMD numbers.
+
+**What we measured about this engine and did not change.**  Five candidate reasons for Maya-L's decode were
+tested on this box and all five came back null: the `121` vs `121a` architecture flag, a vectorised replacement
+for the scalar MXFP4 dense GEMV, exposing the HIP-only `blk32` expert kernels to CUDA (they compile unchanged
+and gained **0.7%**), `--prefill-chunk`, and `MAYA_NC_NO_MOE_K64`.  Two findings are worth keeping: decode
+repeats to within 1% **with drafting off** and scatters 40% with it on, so the MTP path is the variance; and
+the GPU draws ~37 W while a diffusion workload on the same chassis holds 75-80 W, so the ceiling is neither
+thermal nor a power cap.  The limit is still unidentified.  Details in `Maya-port/notes/nemochonk-tuning.md`.
+
+**A hard crash, recorded.**  At 21:28 the machine bugchecked `0x133 DPC_WATCHDOG_VIOLATION` during a NemoChonk
+start (dump `121826-55859-01.dmp`, driver 621.47 dated 27 Nov 2026, no WHEA events).  This is the bug class the
+6.21.xx drivers caused on the earlier demo laptop, and an active remote session is the likely route in.  Three
+subsequent runs, including Maya-L loading 50.9 GiB, completed cleanly.  No work was lost; the faulting routine
+is unresolved pending a kernel debugger.
