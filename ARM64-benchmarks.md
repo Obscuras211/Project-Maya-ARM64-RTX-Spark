@@ -209,6 +209,58 @@ recently used config, so a run asked for Maya-M quietly measured Maya-S.  `--con
 that names it, and every run here checks the `setup:` line of its own receipt against the flag that asked for
 it.
 
-Two gaps, stated rather than smoothed over: Maya-M and Maya-S were never run without the drafter, so their
-+42% is borrowed from Maya-L and not measured; and nothing in these rows touches the EXL3 expert lane - that
-lane belongs to `maya-ik2`, which is why an arm64 build guard mentioned EXL3 while DeepSeek never needed it.
+Only Maya-L had a drafter-free control when these rows were first written.  The section after this one adds the
+runs that were missing for Maya-M and Maya-S, the engine flags measured against all three sizes, and the
+bandwidth arithmetic that explains the ordering.
+
+## Is Hy4.1-Flash leaving anything on this machine? (27 Dec 2026, after the rows above)
+
+The rows above looked wrong in two ways worth chasing: Maya-M measured faster than Maya-S, and accept sat at
+56-60% where the old Hy row said 79%.  Both have answers, and neither is the arm64 port.
+
+**The bandwidth answer.**  One Hy4.1-Flash pass reads 16 of the 512 routed experts in all 42 layers, plus every
+dense, attention and output matrix: **9,445 MB a token at Maya-L, 8,815 at Maya-M, 7,213 at Maya-S**, counted
+from each pack's own `tensors.txt`.  This box moves 300.8 GB/s of LPDDR5X, so the weight-read ceiling is
+32.6 / 34.9 / 42.7 tok/s and the published rows sit at **70%, 71% and 57% of it** - 210, 214 and 171 GB/s
+sustained.  Maya-L and Maya-M are pressed against the machine, so the port is costing them nothing; Qwen4-35B
+reads about 1.9 GB a token, which is how the same hardware carries a 156 tok/s row and a 25 tok/s row.
+
+**Why Maya-M is not slower than Maya-S.**  Maya-L to Maya-S is only a 24% cut in bytes per token, and two of
+the three sizes already sit at the ceiling, so the quant ladder flattens out.  With the drafter off the ladder
+comes back in the right order - **Maya-S 18.3 against Maya-M 16.4 / 16.8** - so the inversion in the rows above
+is not the trunk, it is the drafter: DFly2.1 is worth **+50% on Maya-M** and **+33% on Maya-S**, and +42% on
+Maya-L.  Maya-S is the one size at 57% of its own limit rather than ~70%, and that is where any remaining
+decode actually lives.
+
+**Accept rate.**  `hy4.txt` says `n_mtp 0`: Hy4.1-Flash has no MTP block, so the legacy row's 79% was
+mtp+DFly2 on a different model measured from server logs, not a ceiling this one should reach.  56-60% is
+DFly2.1 alone, and `dfly_tokens 7` in the pack is a maximum, not the running length - the engine runs
+`draft=5`.
+
+### Flags measured, not assumed (receipts `T-hy41-*` in user-scratch\receipts)
+
+| setting | Maya-L | Maya-M | Maya-S | verdict |
+|---|---|---|---|---|
+| setup default (the rows above) | 22.8 | 24.9 | 24.3 | published |
+| `--draft 7` | **19.7** (-14%) | **21.3** (-15%) | **21.6** (-11%) | no |
+| `--lookup off` | 22.3 | 26.5 / 25.0 | 22.2 / 23.6 | not shown here |
+| `--chunk 8192` | - | 25.3 / 25.1, **8K 1,145 / 1,135** | 22.8 / 22.9, **8K 965 / 958** | worth it, prefill only |
+| drafter off | 16.0 | 16.4 / 16.8 | 18.3 | control |
+
+- `--chunk 8192` is the one reproducible gain: setup's auto rule caps at 4096, and going to 8192 bought
+  **+4 to +5% on 8K prefill** on both sizes, twice each, with decode unchanged.  It does not move the rows above,
+  which are the default a user gets.
+- Upstream's notes report `--draft 7` winning 6-14% on AMD and V100 hardware.  Here it loses 11-15% on all three
+  sizes and pushes accept from 56-60% down to 50-51%: longer drafts cost more verify passes than they recover on
+  a memory ceiling this tight.  A machine-specific divergence, not something to file.
+- `--lookup off` looked like +6.4% on Maya-M from one run; the repeat came back at +0.4% and Maya-S was below
+  baseline both times, so it is not claimed.
+- **`--pin-engram` must not be set on this box.**  The Engram table is 59 GB and Windows sees only 30.4 GB of
+  RAM here - the CUDA pool holds the rest - and the pin attempt left `maya-hy4` wedged for 39 minutes until it
+  was killed.  Its neighbours are no better: `HY4_ENGRAM_LRU_MB=4096` grew the row cache 64-fold (627,184 rows
+  to 40,139,880) and moved the hit rate from 79.9% to 80.2% with decode unchanged, and `HY4_EG_POPULATE=1` did
+  nothing either.  Engram misses are not what limits decode on Hy4.1; the weight reads are.  Worth one line
+  upstream, since the launcher never sets any of these and the 64 MB default is sized for a tight-RAM host.
+
+Nothing in these rows touches the EXL3 expert lane either - that lane belongs to `maya-ik2`, which is why an
+arm64 build guard mentioned EXL3 while DeepSeek never needed it.
