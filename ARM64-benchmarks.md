@@ -375,3 +375,49 @@ DFly2.1 alone, and `dfly_tokens 7` in the pack is a maximum, not the running len
 
 Nothing in these rows touches the EXL3 expert lane either - that lane belongs to `maya-ik2`, which is why an
 arm64 build guard mentioned EXL3 while DeepSeek never needed it.
+### Conversation, not bench: what this box actually feels like (27 Dec 2026, 3 turns x 3 sizes)
+
+Everything above is `--bench` - three fixed questions, 256 greedy tokens each. A conversation is a different
+workload, and what changes is the drafter's acceptance rate, not the model's size.  Same three turns at every
+size, one session, history carried, greedy, thinking off (`user-scratch\hy41-conv.ps1`): an on-call triage
+question about a drafter that doubled p95 latency while lifting tokens/s; a "using only what you wrote above"
+follow-up asking for one flag to toggle; and a colleague's false premise - "the 2-bit build must decode about
+twice as fast as the 4-bit one".
+
+Decode, taken from the engine's own per-request lines (mean of the three turns, median in brackets), with DFly2
+acceptance:
+
+| size | shipped default (draft 5, floor 0.55) | drafting off | `--draft 2 --draft-floor 0.75` |
+|---|---|---|---|
+| Maya-S | **11.4** [11.7] ?? accepted 22-23% | 17.9 [17.7] | **18.7** [18.9] ?? accepted 47-70% |
+| Maya-M | **11.4** [11.6] ?? accepted 19-25% | 16.5 [16.7] | 16.4 [15.9] ?? accepted 45-69% |
+| Maya-L | **14.6** [11.9] ?? accepted 24-47% | 16.5 [16.1] | 15.6 [14.7] ?? accepted 45-68% |
+
+- **In ordinary conversation DFly2.1 as configured is a loss on every size**: -36% on Maya-S, -31% on Maya-M,
+  and -11% on Maya-L, whose mean is flattered by one turn that drafted at 47% (its median, 11.9, puts it with the
+  other two).  Only a fifth to a quarter of drafts survive, and a rejected block still pays for its five draft
+  layers.  A person chatting with any Hy4.1 size on this machine is getting on the order of **11 tok/s, not the
+  23-25 in the rows above** - the rows are still correct for what they measure, which is what a fresh install
+  does on the bench's own questions.
+- Reading the same engine lines from a bench run of Maya-S: accepted 43, 52, 43 and 78%, running 19.25 to 28.67
+  tok/s.  Same engine, same resident drafter (`the DFly2.1 drafter (drafts): 5 layers ... 1.11 GB on GPU 0`),
+  different text.  Acceptance is a property of the conversation, not of the build.
+- **Gating recovers it**: `--draft 2 --draft-floor 0.75` gives +64% on Maya-S, +44% on Maya-M and +7% on Maya-L
+  against the shipped flags, and lands within a few percent of running with no drafter at all (+4%, -1%, -5%).
+  On Maya-S it is better than no drafting.  `--draft 2` alone gets most of it (16.5, accepted 38-54%).  The
+  engine's own comments say the floor is "the block's probability of its own pick", 0.55, over five tokens - so
+  this is a tuning question for a launcher or upstream, not an engine defect.
+- Answers lengthened as gating loosened (Maya-S turn 3: 96 tokens shipped-default, 145 at draft 2, 175 with the
+  raised floor).  Rate is per generated token, so the comparison above already accounts for that.
+
+Quality on the same three turns, said plainly because it is the part a table cannot carry: **all three sizes
+refused the false premise, and all three gave the right reason** - 2 bits bounds the weight read, it does not
+bound decode.  Maya-L's was the most accurate for this machine ("2-bit can be barely faster or even slower than
+4-bit"), which is what the ladder arithmetic found.  All three failed identically one turn earlier: asked for a
+command-line flag to toggle, they invented one - `--log-speculative-acceptance-rate` at Maya-S and Maya-M,
+`--disable-speculative-decoding` at Maya-L - rather than name one that exists (`--drafting off`, `--draft N`).
+Context carry was never the problem: the engine reused 172-423 of the 297-484 prompt tokens in each follow-up.
+
+No quality difference between the three sizes showed up on three turns, and three turns is not a quality
+benchmark - it is a smoke test that all three still follow an instruction, hold a reference, and push back on a
+bad premise.  Transcripts, the engine's per-request lines and the runner: `Maya-port/quality/1243/`.
