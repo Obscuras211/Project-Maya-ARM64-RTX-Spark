@@ -89,3 +89,7 @@ bench/qwen4moe/
 
 # a release's own folder, unzipped inside the tree to copy it over an older one
 /project-maya-*/
+
+# a bench run's own text: these logs land in the repo root while a machine works, and `git add -A` at a
+# release would carry all 48 of them into the tag
+/*-run*.txt
