@@ -182,21 +182,37 @@ parenthesis is the union of the per-answer ranges, not the run-to-run spread.
 | model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
 |---|---|---|---|---|---|---|---|---|
 | hy4.1-flash | Maya-M (IQ3_XXS) | 1.2.43 | hy4 | 262144 | **24.9** (19.5-34.3) | 898 | 1,088 | DFly2.1, 60% |
-| hy4.1-flash | Maya-S (IQ2_S) | 1.2.43 | hy4 | 262144 | **24.3** (19.6-36.8) | 766 | 921 | DFly2.1, 56% |
+| hy4.1-flash | Maya-S (IQ2_S) | 1.2.43 | hy4 | 262144 | **23.8** (17.6-36.8) | 767 | 920 | DFly2.1, 56% |
 | hy4.1-flash | Maya-L (IQ4_XS) | 1.2.43 | hy4 | 262144 | **22.8** (18.1-32.2) | 852 | 1,001 | DFly2.1, 58% |
 
-Runs behind each median: Maya-M 6 (23.8, 24.5, 24.6, 25.2, 25.8, 27.1; run medians spread 13.9%), Maya-S 5
-(22.0, 23.3, 24.3, 25.0, 25.9; 17.7%), Maya-L 4 (22.0, 22.1, 23.5, 23.8; 8.2%).  The wide per-answer
-envelope is the drafting signature rather than a machine problem - accepted drafts arrive in bursts, so an
-answer that gets many of them runs far faster than one that gets few.
+Runs behind each median, counted only from runs made with the shipped defaults: Maya-L 4 (22.0, 22.1, 23.5,
+23.8; run spread 8%), Maya-M 6 (23.8, 24.5, 24.6, 25.2, 25.8, 27.1; 14%), Maya-S 6 (19.3, 22.0, 23.3, 24.3,
+25.0, 25.9; **34%**).  Maya-S is the loose row by far, and its first published median of 24.3 came from five runs
+before a sixth (13:54, `T-hy41-maya-s-baseline-run4`) came back at 19.3 - below every single Maya-M run - which
+is why it is published as 23.8 with a 17.6-36.8 envelope.  A wide per-answer envelope is the drafting signature
+rather than a machine problem (accepted drafts arrive in bursts, so an answer that gets many of them runs far
+faster than one that gets few), but a 34% run-to-run spread is a warning on its own: **Maya-S should not be
+quoted as faster than Maya-L on this box, and it is not measurably slower either.**  Its prefill, by contrast,
+is rock-solid - 2K 755/759/766/768/770/786, 8K 910/918/918/921/923/928 - so the size really does read prompts
+about 15% slower than Maya-M; that part is not noise.
+
+Two hazards found while rebuilding these medians, both of which can quietly corrupt a table:
+
+- `maya-bench-results.txt` labels every default-drafting run `drafting on`, whether or not the run also carried
+  `--draft 7`, `--lookup off` or `--chunk 8192`.  Averaging that file by its label silently mixes the flag
+  experiments into the baseline; only the receipts (`K-*`, `T-*`, which write their own `SETTING`) separate them.
+- The run killed on 27 Dec while testing `--pin-engram` left a genuine result line in that file - **decode 4.0
+  (3.6-6.8), prefill 2K 57 / 8K 57** - which is the box thrashing on a 59 GB mlock against 30.4 GB of visible
+  RAM, not a measurement of anything.  It must never be pooled.
 
 Maya-M is the best of the three on both axes: 9.2% over Maya-L in decode and 8.7% at 8K prefill, on 76.7 GB
-of VRAM.  Maya-S (61.3 GB) still decodes 6.6% faster than Maya-L but reads prompts about 15% slower than
-Maya-M, which is where IQ2_S spends its savings.  A machine that can hold Maya-M should run Maya-M.
+of VRAM.  Maya-S (61.3 GB) is only 4.4% over Maya-L in decode - inside its own run-to-run spread - and it reads
+prompts about 15% slower than Maya-M, which is where the 2-bit mix spends its savings.  A machine that can hold
+Maya-M should run Maya-M.
 
 ### What the drafter is worth, and what the bench file does not prove
 
-Maya-L was also run five times with no drafter resident: **16.0** decode (15.9-16.1) with prefill 840 / 1,000,
+Maya-L was also run five times with no drafter resident: **16.1** decode (15.9-16.1) with prefill 840 / 1,000,
 against **22.8** with it - **DFly2.1 is worth +42% on decode and costs nothing on prefill**.  The tell is the
 accept rate each of those runs printed: all five said `drafting on, 31% of drafts accepted`, and that 31% is
 prompt lookup, not the drafter.  The launcher's `drafting:` string is intent, not engine state; the engine is
@@ -227,27 +243,56 @@ measure, one pass per token:
 
 | size | experts in the pack | MB / token | no drafter | sustained | of 300.8 GB/s | with DFly2.1 |
 |---|---|---|---|---|---|---|
-| Maya-L | IQ4_XS 64.5 GB + Q5_K 11.6 GB | 9,445 | 16.0 | 148 GB/s | **49 %** | 22.8 |
+| Maya-L | IQ4_XS 64.5 GB + Q5_K 11.6 GB | 9,445 | 16.1 | 148 GB/s | **49 %** | 22.8 |
 | Maya-M | IQ3_XXS 43.9 GB + IQ4_XS 12.6 GB | 8,815 | 16.6 | 143 GB/s | **48 %** | 24.9 |
-| Maya-S | IQ2_XXS 20.0 GB + IQ3_XXS 23.3 GB | 7,213 | 18.3 | 129 GB/s | **43 %** | 24.3 |
+| Maya-S | IQ2_XXS 20.0 GB + IQ3_XXS 23.3 GB | 7,213 | 17.65 | 124 GB/s | **41 %** | 23.8 |
 
 So none of the three is pinned against the memory system - half the machine is still free, where upstream's own
 efficiency yardstick is 90% of the weight-read limit (its Gorgon Halo note).  That headroom is real, but it is
 not quant-dependent, so it is not what orders the sizes.
 
-**Whether the ladder works at all.**  Predicting from bytes alone: Maya-M should be 0.93x Maya-L, and Maya-S
-1.22x Maya-M.  Measured without a drafter: **0.96x and 1.10x**.  The L-to-M step is what byte-bound theory says;
-the M-to-S step realizes roughly 45% of its byte advantage, which is what Amdahl gives when about half the
-pass time is not weight reads - 714 small expert GEMMs (17 experts x 42 layers) do not get faster because the
-rows got narrower.  The ladder is compressed, not inverted: **Maya-S is genuinely the fastest trunk at 18.3
-against Maya-M's 16.4 / 16.8.**
+**Where the bytes actually go: attention, not experts.**  The 2-bit-versus-4-bit ladder is real, but it governs
+one bucket only.  Splitting each size's per-token read the same way (`tensors.txt`, 16 of 512 routed experts over
+42 layers):
 
-**Why the published rows then say M >= S.**  The drafter is worth far more on M than on S - **+50% on Maya-M,
-+33% on Maya-S, +42% on Maya-L** - and the engine agrees with the bench file on that: accept 60% across six
-Maya-M runs, 56% across five Maya-S runs, and the draft tallies point the same way (`kept 20 of 27` on M,
-`kept 18 of 42` on S).  A 10% trunk advantage times a smaller drafting gain is how the ordering flips.  What
-would be a real defect - a smaller quant measuring slower with identical drafting - is not present: S's own
-no-drafter number leads M's by 10%, exactly as its bytes predict half of.
+| per generated token | Maya-L | Maya-S | ratio |
+|---|---|---|---|
+| routed experts - the part the quant ladder changes | 2,437 MB | 1,385 MB | **1.76x** |
+| attention (`attn_gate` and `attn_output` are 3072x16384 each, ~102 MB a layer x 42) | 5,179 MB | 4,085 MB | 1.27x |
+| shared expert, output head, misc | 1,829 MB | 1,743 MB | 1.05x |
+| **total** | **9,445 MB** | **7,213 MB** | **1.31x** |
+| experts as a share of the token | **26 %** | **19 %** | - |
+
+That is why "2 bit is double 4 bit" does not survive contact with this model: the experts are a quarter of the
+read at Maya-L and a fifth at Maya-S, and attention is the larger half - Q8_0 at Maya-L, Q6_K at Maya-S, touched
+by no part of the size ladder.  By the same arithmetic even Maya-XS, IQ2_XXS on every layer, predicts only
+1.34x over Maya-L, which is exactly why measuring it is worth a download: land near 1.34x and the model is the
+explanation; land near Maya-L's own rate and the expert path is the explanation, and there is a bug to report.
+
+**Whether the ladder works at all.**  Bytes per token predict how much faster each step should be once nothing is
+drafting: Maya-M 1.07x Maya-L, and Maya-S 1.31x Maya-L.  Measured drafter-free medians - Maya-L 16.1 (5 runs),
+Maya-M 16.6 (2 runs), Maya-S 17.65 (2 runs, 18.3 and 17.0) - give 1.03x and 1.10x.  Expressed as "how much of the
+speed its narrower rows entitle it to", **Maya-M converts about 43% of its advantage and Maya-S about 31%**,
+which is the shape Amdahl predicts when roughly half a pass is not weight reads at all: 17 experts across 42
+layers is 714 small GEMMs a token, and they do not get quicker because the rows got narrower.  So the ladder is
+compressed rather than broken, and it is compressed hardest at the 2-bit end - the one place where this engine
+ demonstrably leaves decode on the table, in a path x86 shares and the arm64 port never touches.
+
+**Why the published rows then say M > S.**  The drafter is worth far more on M than on S - **+51% on Maya-M,
++42% on Maya-L, +35% on Maya-S** (against drafter-free medians 16.6, 16.1 and 17.65; two drafter-free runs each
+for M and S, five for L) - and the engine agrees with the bench file on the size of that difference: accept 60%
+across all six default Maya-M runs, 56% across all six default Maya-S runs, and the draft tallies point the same
+way (`kept 20 of 27` on M, `kept 18 of 42` on S).  A ~7% trunk advantage times a drafting gain a third smaller is
+how the ordering ends up inverted in the published rows.  What would be a real defect - a smaller quant
+measuring slower with identical drafting on a *repeatable* basis - is not present: Maya-S leads Maya-M without a
+drafter in both of its runs (18.3 and 17.0 against 16.4 and 16.8).
+
+**How much of Maya-S's bytes advantage it actually converts.**  Byte-bound, Maya-S should decode 1.31x Maya-L.
+With two drafter-free runs its measured ratio is **1.10x** (17.65 against 16.1) - about a third of what its
+narrower rows entitle it to, not the "roughly 45%" the single earlier run suggested.  Maya-M, whose predicted
+step is only 1.07x, delivers 1.03x.  So the compression is specific to the 2-bit mix: narrower rows are read
+without the savings appearing, which is where the remaining decode is, and it is an expert-GEMM question that
+x86 shares rather than an arm64 one.
 
 **The 29.7 row, resolved from the manifests rather than argued.**  The legacy Hy4-Flash logs on this same box
 (`Maya-port/logs/v1.1.84--up-1184/maya-hy4-flash-maya-l.log`) show the engine measuring all three drafting
@@ -307,7 +352,7 @@ DFly2.1 alone, and `dfly_tokens 7` in the pack is a maximum, not the running len
 
 | setting | Maya-L | Maya-M | Maya-S | verdict |
 |---|---|---|---|---|
-| setup default (the rows above) | 22.8 | 24.9 | 24.3 | published |
+| setup default (the rows above) | 22.8 | 24.9 | 23.8 | published |
 | `--draft 7` | **19.7** (-14%) | **21.3** (-15%) | **21.6** (-11%) | no |
 | `--lookup off` | 22.3 | 26.5 / 25.0 | 22.2 / 23.6 | not shown here |
 | `--chunk 8192` | - | 25.3 / 25.1, **8K 1,145 / 1,135** | 22.8 / 22.9, **8K 965 / 958** | worth it, prefill only |
