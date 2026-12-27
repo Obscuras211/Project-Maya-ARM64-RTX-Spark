@@ -170,3 +170,45 @@ Marie Curie Literature trap with the two real prizes named; and a Jung answer th
 separate from "astrology is validated".  **No difference in correctness between IQ2_M, IQ3_S and MXFP4 on this
 suite** - only in phrasing and length.  Four prompts is a smoke test, not a quality benchmark; the KL figures in
 the model card (Maya-M 0.0197 against the lossless Maya-L) are the real measure.
+
+## v1.2.43 on Windows on ARM: Hy4.1-Flash at Maya-L, Maya-M and Maya-S (27 Dec 2026)
+
+Hy4.1-Flash is a different model from the `hy4-flash` rows above: those are the legacy Hy4-Flash, and its
+29.7 at 1.2.16 is not a number this one regressed from.  Measured with `maya.py --config <installed>.json
+--context 262144 --bench` - greedy, thinking off, 3 x 256-token answers and 3 x 2K / 3 x 8K prompts, one
+DFly2.1 drafter shared by all three sizes.  Decode is the median over every run made at this build; the
+parenthesis is the union of the per-answer ranges, not the run-to-run spread.
+
+| model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
+|---|---|---|---|---|---|---|---|---|
+| hy4.1-flash | Maya-M (IQ3_XXS) | 1.2.43 | hy4 | 262144 | **24.9** (19.5-34.3) | 898 | 1,088 | DFly2.1, 60% |
+| hy4.1-flash | Maya-S (IQ2_S) | 1.2.43 | hy4 | 262144 | **24.3** (19.6-36.8) | 766 | 921 | DFly2.1, 56% |
+| hy4.1-flash | Maya-L (IQ4_XS) | 1.2.43 | hy4 | 262144 | **22.8** (18.1-32.2) | 852 | 1,001 | DFly2.1, 58% |
+
+Runs behind each median: Maya-M 6 (23.8, 24.5, 24.6, 25.2, 25.8, 27.1; run medians spread 13.9%), Maya-S 5
+(22.0, 23.3, 24.3, 25.0, 25.9; 17.7%), Maya-L 4 (22.0, 22.1, 23.5, 23.8; 8.2%).  The wide per-answer
+envelope is the drafting signature rather than a machine problem - accepted drafts arrive in bursts, so an
+answer that gets many of them runs far faster than one that gets few.
+
+Maya-M is the best of the three on both axes: 9.2% over Maya-L in decode and 8.7% at 8K prefill, on 76.7 GB
+of VRAM.  Maya-S (61.3 GB) still decodes 6.6% faster than Maya-L but reads prompts about 15% slower than
+Maya-M, which is where IQ2_S spends its savings.  A machine that can hold Maya-M should run Maya-M.
+
+### What the drafter is worth, and what the bench file does not prove
+
+Maya-L was also run five times with no drafter resident: **16.0** decode (15.9-16.1) with prefill 840 / 1,000,
+against **22.8** with it - **DFly2.1 is worth +42% on decode and costs nothing on prefill**.  The tell is the
+accept rate each of those runs printed: all five said `drafting on, 31% of drafts accepted`, and that 31% is
+prompt lookup, not the drafter.  The launcher's `drafting:` string is intent, not engine state; the engine is
+the record - `drafter=1105844352`, `dfly2=1 draft=5`, `DFly2 kept 20 of 27 drafts` - so a row whose number
+depends on drafting cites those lines.  The receipts `K-hy41-maya-*-256K-run*.txt` carry them in a
+PROVENANCE block for exactly that reason.
+
+`--model` does not choose which installed model `--bench` measures: the bench takes `configs()[0]`, the most
+recently used config, so a run asked for Maya-M quietly measured Maya-S.  `--config <file>.json` is the flag
+that names it, and every run here checks the `setup:` line of its own receipt against the flag that asked for
+it.
+
+Two gaps, stated rather than smoothed over: Maya-M and Maya-S were never run without the drafter, so their
++42% is borrowed from Maya-L and not measured; and nothing in these rows touches the EXL3 expert lane - that
+lane belongs to `maya-ik2`, which is why an arm64 build guard mentioned EXL3 while DeepSeek never needed it.
