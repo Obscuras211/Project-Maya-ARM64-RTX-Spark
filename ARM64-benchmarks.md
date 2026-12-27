@@ -272,6 +272,32 @@ layers 1-23 and IQ3_XXS on 24-41, exactly as the manifest's `about` string says.
 that turned out to be nothing.  It is also worth recording that those gates are host-split paths at `T >= 256`
 and this machine ran `tp=0 tp_n=1` with every expert resident, so they were not on the measured path at all.
 
+### "Then run it with MTP" - there is no MTP to run
+
+The obvious question after the 39.31 tok/s line above is why Hy4.1-Flash was not simply measured with its MTP
+block.  It cannot be, and four independent checks agree:
+
+- The engine, asked directly (`--drafting mtp`, receipt `T-hy41-maya-s-mptonly-run1`):
+  `no MTP draft block in this model's files: decoding without drafts (--mtp has nothing to load)` -
+  `drafter=0`, accept 14% (prompt lookup alone), decode 17.4, i.e. the drafter-free rate it should be.
+- `maya.py`'s own offer for Hy4.1: `hy4_mtp_entries()` returns **[] for all four sizes** (`41-maya-xs/-s/-m/-l`)
+  because `tools/hy4/download_41.json` carries no `mtp` and no `mtp_q3k`, where the legacy
+  `tools/hy4/download.json` lists `Hy4-Flash-mtp-BF16.gguf` (7.49 GB) and `Hy4-Flash-mtp-Q3_K.gguf` (1.69 GB).
+- The model repository `peasantsmith/Hy4.1-Flash-Maya-GGUF` holds `Engram/`, the five size folders,
+  `drafter/Hy4.1-Flash-drafter.dfly2`, `refusal-directions/` and `vision/` - **no `mtp/` folder**, while the
+  legacy Hy4-Flash repo has one.
+- Nothing on disk: no Hy MTP file anywhere in this workspace (the only MTP model file is Qwen4's 1.87 GB block),
+  and the three Hy4.1 packs each contain **0 MTP tensors against 92 `dfly` tensors**.
+
+So the MTP-era numbers belong to Hy4-Flash alone, and DFly2.1 is the only drafter Hy4.1-Flash has.  Getting an
+MTP block for it would mean training one (Tencent's AngelSpec is what produced the `hy4_angelspec_draft`
+repositories) or asking Maya to publish one - a model project, not a port item.  One external figure backs up
+the byte arithmetic rather than the engine being at fault: Tencent describes Hy4.1-Flash as **220 B parameters
+with 12 B activated a token**, and 12 B at Maya-M's 3-bit mix is the 8.8 GB per token counted from
+`tensors.txt`.  Qwen4-35B-A3B, measured at 156.5 tok/s on this same box the same week, activates 3 B - a quarter
+as many parameters per token - which is most of the reason one machine carries a 156 tok/s row and a 25 tok/s
+row at once.
+
 **Accept rate.**  `hy4.txt` says `n_mtp 0`: Hy4.1-Flash has no MTP block, so the legacy row's 79% was
 mtp+DFly2 on a different model measured from server logs, not a ceiling this one should reach.  56-60% is
 DFly2.1 alone, and `dfly_tokens 7` in the pack is a maximum, not the running length - the engine runs
