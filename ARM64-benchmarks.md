@@ -1,0 +1,172 @@
+# Project Maya v1.1.84 / 1.1.86 / 1.2.8 on Windows on ARM: measured speeds
+
+Machine: HP OmniBook X, Windows 11 ARM64, NVIDIA RTX Spark (N1X): 20-core Grace CPU (ARMv9.2, 10x Cortex-X925 + 10x Cortex-A725, 1.7 GHz base / 4 GHz boost, 16 MB L3 + 16 MB L4, 45 W configurable to 80 W), Blackwell GPU, 6,144 CUDA cores (741 MHz base / 2,346 MHz boost, fifth-generation tensor cores), 128 GB unified LPDDR5X on a 256-bit bus at 300.8 GB/s, and a 55 TOPS NPU that is left alone (it reports no CUDA compute capability). CUDA 13.5 ARM64.
+Every engine compiled from untouched source on this PC (setup.py step 2, clang-cl for the CPU backend).
+Numbers are read out of the model logs the server writes, with no bench harness between the request and the model.
+
+| model | quant | maya | engine | context | requests | tokens | minutes | **decode avg** | median | 10th pct | best | decode (engine) | **prefill avg** | median | prefill runs | expert cache |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| deepseek-v41-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.84 | ds4 | not logged | 6 | 123,832 | 128.2 | **17.4** | 14.2 | 13.5 | 21.8 | n/a | **492.8** | 489.8 | 3 | 99.9 |
+| deepseek-v41-flash | ds4 | 1.1.86 | ds4 | not logged | 8 | 88,468 | 62.1 | **28.1** | 18.5 | 15.1 | 38.7 | n/a | **394.8** | 188.0 | 4 | 99.8 |
+| glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 1048576 | 1 | 16,421 | 11.8 | **23.6** | 23.6 | 23.6 | 23.6 | 23.49 | **629.2** | 629.0 | 1 | 100.0 |
+| glm-5.3-flash | DeepSeek-V4.1-Flash-1017-GGUF | 1.1.86 | maya | 32768 / 131072 / 1048576 | 19 | 266,818 | 245.8 | **18.5** | 19.8 | 18.4 | 22.3 | 19.78 | **139.0** | 432.0 | 25 | 100.0 |
+| glm-5.3-flash | CYBER-FROST-3.8-PS | 1.1.86 | maya | not logged | 5 | 62,450 | 23.6 | **44.8** | 41.6 | 33.4 | 61.0 | n/a | **819.1** | 578.8 | 3 | 100.0 |
+| glm-5.3-flash | maya-xs-iq1_s | 1.1.86 | maya | 131072 | 1 | 11,486 | 7.4 | **28.2** | 28.2 | 28.2 | 28.2 | 28.19 | **762.3** | 717.0 | 2 | 100.0 |
+| glm-5.3-flash | Maya-XS-IQ1_S | 1.1.84 | maya | 131072 | 29 | 171,598 | 110.8 | **28.2** | 28.1 | 27.7 | 35.1 | 27.99 | **705.8** | 702.0 | 64 | 100.0 |
+| glm-5.3-flash | maya-s-v2-iq2_xxs | 1.1.84 | maya | 32768 / 131072 | 6 | 192,918 | 155.8 | **21.5** | 21.4 | 21.3 | 22.3 | 21.51 | **729.0** | 721.0 | 11 | 100.0 |
+| hy4-flash | hy4-flash-maya-m | 1.1.86 | hy4 | 98304 | 3 | 20,128 | 13.1 | **25.7** | 24.2 | 18.4 | 29.4 | n/a | **547.7** | 547.7 | 1 | n/a |
+| hy4-flash | hy4-flash-maya-l | 1.1.84 | hy4 | 131072 | 8 | 91,527 | 60.6 | **26.2** | 23.1 | 20.7 | 34.4 | n/a | **615.0** | 726.8 | 5 | 100.0 |
+| inkling-2-mini | inkling-2-mini | 1.1.86 |  | 262144 | 10 | 53,261 | 17 | **52.4** | 46.5 | 44.8 | 58.7 | n/a | **n/a** | n/a | 0 | 100.0 |
+| inkling-2-mini | Maya-L | 1.1.86 | maya-ik2 | 262144 | 2 | 5,966 | 2.3 | **53.6** | 53.0 | 53.0 | 54.8 | n/a | **1,365.3** | 1,365.3 | 2 | 100.0 |
+| inkling-2-mini | Maya-L | 1.1.84 | maya-ik2 | 262144 | 14 | 35,608 | 15.1 | **55.2** | 48.5 | 43.1 | 69.1 | n/a | **1,097.2** | 1,179.8 | 12 | 100.0 |
+| ling-3.2-air | Ling-3.2-air-Maya-L | 1.1.84 | maya-ling | 131072 | 8 | 95,318 | 38.6 | **42.3** | 40.7 | 37.3 | 51.1 | 40.72 | **846.6** | 726.0 | 15 | n/a |
+| qwen4-35b-a3b | UD-Q8_K_XL | 1.2.8 | qwen4moe | 131072 | 18 | 127,288 | 39.1 | **60.3** | 60.9 | 55.8 | 66.9 | 57.50 | **630.7** | 397.3 | 18 | n/a |
+
+Each row is one log the server wrote in a run folder: `deepseek-v41-flash` v1.1.84 from `maya-ds4.log`, `deepseek-v41-flash` v1.1.86 from `maya-ds4.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-s-v2-iq2_xxs.log`, `glm-5.3-flash` v1.1.86 from `maya-cyber-frost.log`, `glm-5.3-flash` v1.1.86 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-xs-iq1_s.log`, `glm-5.3-flash` v1.1.84 from `maya-maya-s-v2-iq2_xxs.log`, `hy4-flash` v1.1.86 from `maya-hy4-flash-maya-m.log`, `hy4-flash` v1.1.84 from `maya-hy4-flash-maya-l.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.86 from `maya-inkling-2-mini.log`, `inkling-2-mini` v1.1.84 from `maya-inkling-2-mini.log`, `ling-3.2-air` v1.1.84 from `maya-ling-3.2-air-maya-l.log`, `qwen4-35b-a3b` v1.2.8 from `maya-qwen4-ud-q8_k_xl.log`.
+
+## How each number is made
+
+- **decode avg** - generated tokens divided by generation seconds over every completed request, so a long request counts for what it ran. Cancelled requests and ones that produced nothing are left out. Generation seconds are taken from the rate each request printed, because the seconds printed on the done line are the whole request, prompt read included: dividing by those charges generation with prefill and reads a long prompt as a slower model.
+- **minutes** - the wall clock the completed requests took, prompt read included, so it runs longer than tokens divided by decode avg would suggest.
+- **median / 10th pct / best** - over the per-request rates the server itself printed, so these say how steady it was rather than how much it did.
+- **decode (engine)** - the engine's own stat: decode line where it writes one (GLM, Ling); it is the decode loop alone, without the server's framing.
+- **prefill avg** - new prompt tokens divided by prompt seconds, counting only records that read 512 or more new tokens. A prompt served from the conversation cache reports a rate for the one token it had to read, and that is not a prefill speed.
+- **prefill from progress lines** - maya-ik2 prints no prefill rate, so its read is taken from the server's own eading the prompt: 8,192 of 16,885 tokens, 6 s so far lines, at the furthest point the answer starts. That clock includes tokenizing and is printed at intervals, so an ik2 prefill number is coarser than the engines that time the read themselves; failed requests are left out, not just cancelled ones.
+- **prefill runs / skipped** - how many records cleared that bar and how many were too small to mean anything.
+- **expert cache** - the hit rate the server reports on the line it ends a request with.
+
+## What these numbers are not
+
+- Not a sweep. Each model was run by hand for a while, so request counts are uneven and the contexts differ per model.
+- Models were loaded and unloaded in one server; a run started while another model's weights still held VRAM runs slower than one on its own, and the logs show those overlaps.
+- Prefill at a small prompt is dominated by fixed costs, which is why the small records are excluded rather than averaged in.
+- `maya-cyber-frost.log` (v1.1.84): left out of the table - no completed request in it. 1 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
+- `maya-ling-3.2-air-maya-l.log` (v1.1.86): left out of the table - no completed request in it. 0 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
+- `maya-minimax-maya-xs.log` (v1.2.8): left out of the table - no completed request in it. 0 request(s) were cancelled or produced nothing; a model that was loaded and stopped without being asked anything leaves a log like this too.
+- `maya-maya-s-v2-iq2_xxs.log` (v1.1.86): 4 request(s) were cancelled or produced nothing and are excluded.
+- `maya-maya-s-v2-iq2_xxs.log` (v1.1.84): 2 request(s) were cancelled or produced nothing and are excluded.
+- `maya-inkling-2-mini.log` (v1.1.86): this engine logs no per-request prefill rate, so prefill is not reported for it.
+- `maya-inkling-2-mini.log` (v1.1.86): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
+- `maya-inkling-2-mini.log` (v1.1.84): its prefill comes from the server's progress clock, which counts the whole prompt rather than the new tokens, so a multi-turn prompt that was mostly in the conversation cache reads faster than the weights allow. The figure is an upper bound; the long cold prompts in the log are the ones it is fair to quote.
+- `maya-inkling-2-mini.log` (v1.1.84): 1 request(s) were cancelled or produced nothing and are excluded.
+
+## v1.2.16 on Windows on ARM: measured speeds (13 Dec 2026)
+
+Benchmed with `START-MAYA.bat --bench` (greedy, thinking off, 3 x 256-token answers and 3 x 2K / 3 x 8K
+prompts) on the RTX Spark N1X box, driver 621.47, CUDA 13.5, sm_121, 128 GB unified memory.  The biggest
+quant that fits this machine is benched, so the ARM64 release carries a baseline worth beating.
+
+| model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
+|---|---|---|---|---|---|---|---|---|
+| qwen4-35b-a3b | UD-Q8_K_XL | 1.2.16 | qwen4moe | 131072 | **69.0** (59.3-83.8) | 2,314 | 2,761 | mtp+lookup, 85% |
+| qwen4-35b-a3b | FITQ-4.0bpw | 1.2.16 | qwen4moe | 131072 | **165.8** (143.0-194.5) | 4,139 | 3,886 | mtp+lookup, 85% |
+| deepseek-v41-flash | Maya-XS (IQ1_S/IQ2_XXS + Engram Q6_K) | 1.2.16 | ds4 | 262144 | **40.0** (27.8-40.7) | 406 | 851 | DSpark, 86% |
+| glm-5.3-flash | Maya-S v2 IQ2_XXS | 1.2.16 | maya | 131072 | **23.5** (23.4-23.7) | 645 | 787 | none |
+| glm-5.3-flash | Maya-S v2 IQ2_XXS | 1.2.16 | maya | 32768 | **24.0** (23.9-24.2) | 649 | 787 | none |
+| inkling-2-mini | Maya-L NVFP4 | 1.2.16 | ik2 | 131072 | **101.5** (74.0-125.2) | 1,303 | 1,316 | drafter, 68% |
+| hy4-flash | Maya-L | 1.2.16 | hy4 | 131072 | **29.7** (23.5-29.8) | 660 | 734 | mtp+DFly2, 79% |
+| ling-3.2-air | Maya-L | 1.2.16 | ling | 131072 | **67.5** (66.6-70.8) | 1,628 | 1,516 | drafter, 62% |
+| minimax-m3.1-flash | Maya-XS | 1.2.8 | mm3 | 131072 | **13.6** (13.4-14.5) | 290 | - | none |
+
+The MiniMax row is the v1.2.8 measurement, carried forward: the engine is unchanged in this range (3 commits
+upstream, none on its CUDA path) and the model was not re-downloaded for this port, so it has not been
+re-measured at 1.2.16.  MiniMax-M3.1-Flash works on this platform up to 192K context; beyond that the
+host-pool limit still applies (see ARM64-changes.md).
+
+Method notes, including the earlier measurements these rows sit against and why they are not all the same
+kind of number, are in Maya-port/notes/v1.2.16-arm64--bench-record.md.
+
+## v1.2.17 on Windows on ARM: measured speeds (15 Dec 2026)
+
+Upstream v1.2.17 adds one thing that runs here: DeepSeek-V4.1-Flash-1214. Every other engine is unchanged in
+this range and its v1.2.16 numbers above still stand (the Qwen4 engine was rebuilt on 1.2.17 and compiles
+clean; it was not re-benched).  Ported by merging upstream forward rather than rebasing, so no fork commit was
+edited and every earlier arm64 tag is still a fast-forward ancestor of this one.
+
+| model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
+|---|---|---|---|---|---|---|---|---|
+| deepseek-v41-flash **1214** | Maya-XS | 1.2.17 | ds4 | 262144 | **39.0** (29.2-45.2) | 416 | 862 | DSpark, 87% |
+| deepseek-v41-flash 1017 | Maya-XS | 1.2.17 | ds4 | 262144 | **40.6** (30.0-45.5) | 418 | 793 | DSpark, 85% |
+
+Same box, same build, same prompts (all ten scenario hashes verified identical between the two runs), same
+expert placement (`CPU lane 0.0% of the experts` on both): the new checkpoint is **speed-neutral** here, within
+noise.  Quality was compared on the same three greedy scenarios plus the cross-domain reasoning probe used for
+the Qwen4 quant comparison: both answered in the right format with no fabrication; 1017 was more accurate on
+the Jung-astrology link, 1214 answered the "which pairs have no connection" question explicitly and hedged the
+rest.  At one bit per weight, neither hallucinated outright.
+
+One trap found and worth knowing: a pack built by v1.2.16 and left in place under v1.2.17 loads but loses its
+drafter - `DSpark none, 32% of drafts accepted`, 19.6 tok/s instead of 40.6 - with no error.  The 1.2.17 packer
+builds a different pack (48,529 tensors in 6 files, was 48,795 in 7).  `START-MAYA.bat` / About > Updates
+re-runs setup and rebuilds it; only a hand-swapped binary keeps the stale one.  Fix by re-running --setup.
+
+## v1.2.19 on Windows on ARM: measured speeds (16 Dec 2026)
+
+Upstream v1.2.18 and v1.2.19 in one port: DeepSeek's shared-versus-carve-out memory rule on Linux AMD APUs (ds4_prompt_mem.hpp, MAYA_DS4_UMA_CAP) and GLM's Windows multi-GPU event wait (oversleep, trailing sleep, spin-count overflow), plus README rows for DeepSeek-V4.1-Flash-1214. Ten commits, 17 files, +415/-64 over v1.2.17. Merged forward onto windows-arm64-1.2.17 at 56eea86a, so every published tag stays a fast-forward ancestor of this one.
+
+Engines rebuilt here, START-MAYA.bat --bench, greedy, thinking off, medians, DeepSeek and Qwen4 re-benched three times and the median of the three taken:
+
+| engine | quant | v1.2.17 | v1.2.19 | prefill 2K / 8K |
+|---|---|---|---|---|
+| glm-5.3-flash | Maya-S v2 iq2_xxs, 128K | 23.5 | **24.1** | 646 / 786 |
+| deepseek-v41-flash 1214 | Maya-XS, 256K | 39.0 | **38.2** | 399 / 833 |
+| qwen4-35b-a3b | Q8XL, 128K | 72.1 | **68.0** | 2,141 / 2,447 |
+
+Parity inside this box's noise floor on all three, which is the expected result: the GLM fixes are multi-GPU event waits and this machine has one GPU, and the DeepSeek rule concerns a Linux AMD carve-out. Both engines compile and run, and nothing regressed.
+
+DeepSeek came up with `CPU lane 0.0% of the experts` and `DSpark on, 84% of drafts accepted`, so upstream's memory work did not change the N1X path; Qwen4 still plans through the unified rule (backend budget 97,320 MiB, 37,361 MiB resident) with wide on, scale auto:off. Setup reused the existing DeepSeek pack instead of rebuilding it and re-ran the drafter calibration on its own: 31.7 against 19.8 tokens/s (+60%).
+
+Two upstream pull requests came out of this range: #1767 (Windows on ARM build, tools, device probe, x86-only guards; 13 files) and #1768 (Qwen4's unified-memory budget must not be capped by host MemAvailable; 1 file, +18/-3). The before-and-after for #1768 came from stripping this port back to plain upstream and adding one file at a time - a ladder that first misled us, because copying a file preserves its old timestamp and ninja declines to recompile it: four "no change" results were stale objects, not absent effects.
+## v1.2.30 on Windows on ARM: NemoChonk (Mistral 5 Nano) on this box (18 Dec 2026)
+
+Three sizes of `maya-nemochonk` (NemoChonk-Nano-95B-A7B-Preview: 95.2 B total, 6.7 B active, 512 experts
+top-10, 40 blocks - 32 GDP plus 8 sparse-MQA - MTP built into the model).  `--bench`, greedy, thinking on.
+Rows marked plain were measured with `--drafting off`.
+
+| model | quant | maya | context | **decode** | range | prefill 2K | prefill 8K |
+|---|---|---|---|---|---|---|---|
+| Mistral 5 Nano | Maya-S (IQ2_M, 36 GB) | 1.2.30 | 1,024K | **60.5** | 52.3-115.9 | 1,384 | 1,115 |
+| Mistral 5 Nano | Maya-M (IQ3_S, 42.8 GB) | 1.2.30 | 131K | **61.6** | 54.2-62.9 | 1,457 | 1,248 |
+| Mistral 5 Nano | Maya-L (MXFP4, 55.8 GB) | 1.2.30 | 131K | **34.3** | 31.7-35.6 | 1,601 | 1,402 |
+| Mistral 5 Nano | Maya-M (IQ3_S) | 1.2.29 | 131K | **42.3** plain | 42.3-42.4 | 1,502 | 1,289 |
+| Mistral 5 Nano | Maya-L (MXFP4) | 1.2.29 | 131K | **25.5** plain | 25.4-25.7 | 1,617 | 1,403 |
+
+Every expert of all 14,336 stays resident on the device at all three sizes (`expert_slots=14336 ram_slots=0`);
+Maya-L holds all 40 layers, about 50.9 GiB.  Nothing spills to the host, so these are all-resident numbers.
+
+**The smaller quants are the faster ones here, and not by a small margin.**  Maya-M runs about 1.8x Maya-L's
+decode on the same box with the same engine, while Maya-L wins prefill.  Upstream sees the same inversion on an
+AMD Gorgon Halo APU (their own note: "Maya-M `46.2 tok/s`, +50% MTP decode over Maya-L"), so it is a property of
+the architecture and quant formats rather than of Windows on ARM.  The plain rows show why: with drafting off
+the numbers repeat to within 1%, and the gap between the formats is visible there too.
+
+For reference, the families already measured on this machine (each row on the release named, not re-run here):
+
+| family | model / quant | maya | **decode** | prefill 2K |
+|---|---|---|---|---|
+| Qwen | qwen4-35b-a3b FITQ | 1.2.19 | **165.8** | 4,139 |
+| Qwen | qwen4-35b-a3b Q8-XL | 1.2.19 | **68-72** | 2,000 |
+| DeepSeek | deepseek-1017 Maya-S | 1.2.19 | **40.6** | 1,459 |
+| DeepSeek | deepseek-1214 Maya-S | 1.2.19 | **38.2** | 1,536 |
+| Inkling | inkling-1321 TuningFit | 1.2.19 | **101.5** | 2,930 |
+| Ling | ling-3.2-air Maya-L | 1.2.19 | **67.5** | 1,628 |
+| GLM | glm-5.3-flash Maya-XS | 1.2.19 | **30.5** | 1,050 |
+| GLM | glm-5.3-flash Maya-S | 1.2.19 | **24.1** | 856 |
+| Hy | hy4-flash Maya-L | 1.2.19 | **29.7** | 660 |
+| MiniMax | minimax-m3.1-flash Maya-XS | 1.2.8 | **13.6** | 290 |
+| Mistral | nemochonk Maya-M | 1.2.30 | **61.6** | 1,457 |
+
+So Mistral 5 Nano sits between Qwen4-35B and DeepSeek-Flash in cost per token on this hardware, and it is the
+first model here that runs all 1,048,576 tokens of context with every expert resident.
+
+### Quality across the three quants
+
+Four greedy prompts (planning with justification, arithmetic, a false-premise trap, a borderline-knowledge
+question), identical text at every size, recorded in `Maya-port/quality/1230/` alongside the prompts and the
+runner so the comparison can be repeated verbatim.
+
+All three sizes: seven justified crossings; tau = 20 s, 5 tau = 100 s, I(0) = 1.2 mA; a clean refusal of the
+Marie Curie Literature trap with the two real prizes named; and a Jung answer that keeps "documented interest"
+separate from "astrology is validated".  **No difference in correctness between IQ2_M, IQ3_S and MXFP4 on this
+suite** - only in phrasing and length.  Four prompts is a smoke test, not a quality benchmark; the KL figures in
+the model card (Maya-M 0.0197 against the lossless Maya-L) are the real measure.

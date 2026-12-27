@@ -288,6 +288,7 @@ struct args {
     std::vector<int>         layer_split_vals; // --layer-split manual counts or boundaries (empty: auto)
     double                   vram_gb = 0.0;    // --reserve-gb: VRAM left free on each card, GiB (0: backend default)
     std::vector<double>      vram_gb_each;     // --reserve-gb A,B,...: one value per GPU, in the engine's device order
+    bool                     vram_gb_given = false;  // asked for by name: then 0 means zero, not the default
     std::vector<std::string> glm_only;  // GLM's flags the Models page may write (PROTOCOL.md 1.1): ignored
     // the one-shot greedy mode (q4_modes): --ids / --prompt-ids, --tokens, -n, --dump-logits; --repeatable
     bool                 ids_mode   = false;
@@ -402,6 +403,9 @@ const char * const USAGE =
     "  --profile F              the expert profile (a GPU backend's; the CPU backend keeps none, ignored)\n"
     "  --vram-reserve-mib N, --expert-cache V, --dflash F\n"
     "                           GLM's flags (a config the Models page wrote for GLM): ignored, one log line each\n"
+    "  --gpu-scale off|auto|on  the adaptive >80-unit scaling paths: off for every GPU until they are verified on an\n"
+    "                           RTX 5090, and auto never turns them on below 80 units.  The backend line ends with it\n"
+    "  --moe-wide on|off        the wide-row routed-expert MoE path (on, as v1.2.8 ships it); also on that line\n"
     "  --info                   print what the model loader sees and exit\n"
     "  --ids, --prompt-ids L    a one-shot greedy run over these prompt ids: stdout \"ids <id>,...\", the tokens\n"
     "                           written (it ends at an end id, which is written); the timing on stderr\n"
@@ -767,7 +771,7 @@ std::string parse_args(int argc, char ** argv, args & a) {
             a.ignore_cal = true;
         } else if (f == "--recalibrate") {
             a.recalibrate = true;
-        } else if (f == "--profile") {  // the expert profile: a GPU backend's (beside the calibration store, q4_cal.h)
+        } else if (f == "--profile" || f == "--expert-profile") {  // the expert profile: a GPU backend's (beside the calibration store, q4_cal.h)
             if (!value(a.profile)) {
                 return "--profile needs a file";
             }
@@ -901,7 +905,52 @@ std::string parse_args(int argc, char ** argv, args & a) {
                 }
             }
             a.gpu_only.push_back(f + " " + v);
-        } else if (f == "--vram-reserve-mib" || f == "--expert-cache" || f == "--dflash") {
+        } else if (f == "--gpu-scale") {
+            // The adaptive >80-unit scaling paths.  Off for every GPU until they are verified on an RTX 5090, and
+            // `auto` never turns them on below 80 units - so on a 48-unit part this flag is the only way they can
+            // ever be measured.  A flag and not only MAYA_Q4_GPU_SCALE because a variable is nothing a config, the
+            // Models page or --bench can carry, and a run that quietly lacked it prints a number like a run that had it.
+            if (!value(v)) {
+                return f + " needs a value";
+            }
+            if (v == "off") {
+                q4_gpu_scale_cli() = 0;
+            } else if (v == "auto") {
+                q4_gpu_scale_cli() = 1;
+            } else if (v == "on") {
+                q4_gpu_scale_cli() = 2;
+            } else {
+                return f + " takes off, auto or on, not '" + v + "'";
+            }
+        } else if (f == "--moe-wide") {
+            // The wide-row routed-expert MoE path, which v1.2.8 turned on by default with no check for which GPU runs
+            // it.  Both this and --gpu-scale are named on the backend's log line, so a start reports the kernels it
+            // used instead of leaving a person to hope an environment variable arrived.
+            if (!value(v)) {
+                return f + " needs a value";
+            }
+            if (v == "off" || v == "0") {
+                q4_gpu_moe_wide_cli() = 0;
+            } else if (v == "on" || v == "1") {
+                q4_gpu_moe_wide_cli() = 1;
+            } else {
+                return f + " takes on or off, not '" + v + "'";
+            }
+        } else if (f == "--vram-reserve-mib") {
+            // The Models page writes this name for the engines that spell the reserve in MiB (GLM's, DeepSeek's,
+            // MiniMax's). Here it means the same thing --reserve-gb does - the memory a plan must leave free on
+            // each card - so it is taken by its value rather than dropped: a control on the page that the engine
+            // answers to no name is a control that reads as broken to the person using it.
+            if (!value(v)) {
+                return f + " needs a value";
+            }
+            const int mib = std::atoi(v.c_str());
+            if (mib < 0) {
+                return f + " needs a number of MiB (0 leaves nothing free)";
+            }
+            a.vram_gb       = (double) mib / 1024.0;
+            a.vram_gb_given = true;
+        } else if (f == "--expert-cache" || f == "--kv-streaming" || f == "--kv-resident" || f == "--dflash") {
             // The Models page takes an exe it does not know for GLM's and may write these into a maya-qwen4moe
             // config (serve/models.py apply()): taken with their value and ignored
             if (!value(v)) {
@@ -1393,7 +1442,11 @@ int run(int argc, char ** argv) {
             g.mtp           = mtp;
             g.repeatable    = a.repeatable;  // the canonical paths only
             g.verify_window = with_win ? 8 : 0;
-            if (a.vram_gb > 0.0) {   // (--reserve-gb: the memory the plan must leave free on the card)
+            if (a.vram_gb > 0.0 || a.vram_gb_given) {   // (--reserve-gb / --vram-reserve-mib: what the plan leaves
+                                                         //  free on the card. Asked for by name, 0 means zero: on a
+                                                         //  unified-memory machine the OS already holds back what
+                                                         //  the system needs, and a 0 read as "unset" makes the
+                                                         //  Models page's control look dead.)
                 g.vram_reserve = (uint64_t) (a.vram_gb * (double) (1u << 30));
             }
             for (double gb : a.vram_gb_each) {   // (--reserve-gb A,B: one value per card, in the engine's device order)
@@ -1622,8 +1675,13 @@ int run(int argc, char ** argv) {
     bool          mib_given = false;
     const int64_t mib_env   = env_i64("MAYA_Q4_SNAPSHOT_MIB", 0, INT64_C(1) << 40, 0, &mib_given, "the default");
     if (!a.profile.empty()) {
-        say("maya-qwen4moe: --profile " + a.profile + ": this build keeps no expert profile (the setup names the "
-            "one a GPU backend learns beside the calibration store), ignored");
+        // The setup names this file --profile (maya.py write_config_qwen, and --expert-profile where it writes
+        // GLM's name for it); the GPU backend reads its ranking from MAYA_Q4_EXPERT_PROFILE in
+        // q4_dev_tiers.cpp q4_mem_knobs_env, so the file is not applied here. Say what is not applied and the
+        // name that would apply it: "ignored" alone leaves the person running this with nothing to act on, and
+        // without a ranking the plan places the experts in their file order, not the most-routed first.
+        say("maya-qwen4moe: --profile " + a.profile + ": not applied - this engine reads its expert ranking from "
+            "MAYA_Q4_EXPERT_PROFILE; without it the experts start in VRAM in their order in the file");
     }
     for (const std::string & g : a.glm_only) {
         say("maya-qwen4moe: " + g + ": a GLM engine's flag (the Models page writes it into a config it takes for "
