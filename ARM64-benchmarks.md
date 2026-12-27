@@ -377,6 +377,9 @@ Nothing in these rows touches the EXL3 expert lane either - that lane belongs to
 arm64 build guard mentioned EXL3 while DeepSeek never needed it.
 ### Conversation, not bench: what this box actually feels like (27 Dec 2026, 3 turns x 3 sizes)
 
+**Not rows.**  This subsection measures a different workload - multi-turn chat at the shipped flags - and is not
+to be copied into the release table above, which stays the published number for the bench workload.
+
 Everything above is `--bench` - three fixed questions, 256 greedy tokens each. A conversation is a different
 workload, and what changes is the drafter's acceptance rate, not the model's size.  Same three turns at every
 size, one session, history carried, greedy, thinking off (`user-scratch\hy41-conv.ps1`): an on-call triage
