@@ -218,19 +218,59 @@ bandwidth arithmetic that explains the ordering.
 The rows above looked wrong in two ways worth chasing: Maya-M measured faster than Maya-S, and accept sat at
 56-60% where the old Hy row said 79%.  Both have answers, and neither is the arm64 port.
 
-**The bandwidth answer.**  One Hy4.1-Flash pass reads 16 of the 512 routed experts in all 42 layers, plus every
-dense, attention and output matrix: **9,445 MB a token at Maya-L, 8,815 at Maya-M, 7,213 at Maya-S**, counted
-from each pack's own `tensors.txt`.  This box moves 300.8 GB/s of LPDDR5X, so the weight-read ceiling is
-32.6 / 34.9 / 42.7 tok/s and the published rows sit at **70%, 71% and 57% of it** - 210, 214 and 171 GB/s
-sustained.  Maya-L and Maya-M are pressed against the machine, so the port is costing them nothing; Qwen4-35B
-reads about 1.9 GB a token, which is how the same hardware carries a 156 tok/s row and a 25 tok/s row.
+**The bandwidth answer, corrected the second time.**  One Hy4.1-Flash pass reads 16 of the 512 routed experts in
+all 42 layers plus every dense, attention and output matrix: **9,445 MB a token at Maya-L, 8,815 at Maya-M,
+7,213 at Maya-S**, counted from each pack's own `tensors.txt`.  The first version of this section turned those
+numbers into "70%, 71% and 57% of the machine's ceiling" - which was wrong, because it divided by one weight
+pass per generated token while DFly2.1 yields two to three tokens a pass.  The drafter-free runs are the clean
+measure, one pass per token:
 
-**Why Maya-M is not slower than Maya-S.**  Maya-L to Maya-S is only a 24% cut in bytes per token, and two of
-the three sizes already sit at the ceiling, so the quant ladder flattens out.  With the drafter off the ladder
-comes back in the right order - **Maya-S 18.3 against Maya-M 16.4 / 16.8** - so the inversion in the rows above
-is not the trunk, it is the drafter: DFly2.1 is worth **+50% on Maya-M** and **+33% on Maya-S**, and +42% on
-Maya-L.  Maya-S is the one size at 57% of its own limit rather than ~70%, and that is where any remaining
-decode actually lives.
+| size | experts in the pack | MB / token | no drafter | sustained | of 300.8 GB/s | with DFly2.1 |
+|---|---|---|---|---|---|---|
+| Maya-L | IQ4_XS 64.5 GB + Q5_K 11.6 GB | 9,445 | 16.0 | 148 GB/s | **49 %** | 22.8 |
+| Maya-M | IQ3_XXS 43.9 GB + IQ4_XS 12.6 GB | 8,815 | 16.6 | 143 GB/s | **48 %** | 24.9 |
+| Maya-S | IQ2_XXS 20.0 GB + IQ3_XXS 23.3 GB | 7,213 | 18.3 | 129 GB/s | **43 %** | 24.3 |
+
+So none of the three is pinned against the memory system - half the machine is still free, where upstream's own
+efficiency yardstick is 90% of the weight-read limit (its Gorgon Halo note).  That headroom is real, but it is
+not quant-dependent, so it is not what orders the sizes.
+
+**Whether the ladder works at all.**  Predicting from bytes alone: Maya-M should be 0.93x Maya-L, and Maya-S
+1.22x Maya-M.  Measured without a drafter: **0.96x and 1.10x**.  The L-to-M step is what byte-bound theory says;
+the M-to-S step realizes roughly 45% of its byte advantage, which is what Amdahl gives when about half the
+pass time is not weight reads - 714 small expert GEMMs (17 experts x 42 layers) do not get faster because the
+rows got narrower.  The ladder is compressed, not inverted: **Maya-S is genuinely the fastest trunk at 18.3
+against Maya-M's 16.4 / 16.8.**
+
+**Why the published rows then say M >= S.**  The drafter is worth far more on M than on S - **+50% on Maya-M,
++33% on Maya-S, +42% on Maya-L** - and the engine agrees with the bench file on that: accept 60% across six
+Maya-M runs, 56% across five Maya-S runs, and the draft tallies point the same way (`kept 20 of 27` on M,
+`kept 18 of 42` on S).  A 10% trunk advantage times a smaller drafting gain is how the ordering flips.  What
+would be a real defect - a smaller quant measuring slower with identical drafting - is not present: S's own
+no-drafter number leads M's by 10%, exactly as its bytes predict half of.
+
+**The 29.7 row, resolved from the manifests rather than argued.**  The legacy Hy4-Flash logs on this same box
+(`Maya-port/logs/v1.1.84--up-1184/maya-hy4-flash-maya-l.log`) show the engine measuring all three drafting
+choices at start-up and picking the MTP block:
+
+```
+drafting trial: no drafting      17.06 tokens/s
+drafting trial: the DFly2 drafter 23.22 tokens/s
+drafting trial: the MTP block     39.31 tokens/s   <- chosen; MTP kept 4381 of 5363 drafts
+context 131072, 101.4 GB of VRAM (room_mtp=1)
+```
+
+`tools/hy4/download.json` lists that block for the legacy model - `mtp/Hy4-Flash-mtp-BF16.gguf` 7.49 GB and
+`mtp/Hy4-Flash-mtp-Q3_K.gguf` 1.69 GB.  `tools/hy4/download_41.json` has **no `mtp` and no `mtp_q3k` key at
+all**, which is why `hy4.txt` says `n_mtp 0`: Hy4.1-Flash ships no MTP block, so DFly2.1 is the only drafter it
+has and 39.3 is not a ceiling this model can be measured against.  The two runs were not the same footprint
+either - 101.4 GB at 131K with an MTP block resident against 256K without one.
+
+One reading worth un-learning: the file names say `Maya-S-IQ2_S`, but the pack's expert tensors are IQ2_XXS on
+layers 1-23 and IQ3_XXS on 24-41, exactly as the manifest's `about` string says.  Nothing here is IQ2_S, and the
+`wire16` latent paths gated on IQ2_XXS/IQ3_XXS/IQ4_XS in `hy4_model.cu` include every type these packs use, so
+that turned out to be nothing.  It is also worth recording that those gates are host-split paths at `T >= 256`
+and this machine ran `tp=0 tp_n=1` with every expert resident, so they were not on the measured path at all.
 
 **Accept rate.**  `hy4.txt` says `n_mtp 0`: Hy4.1-Flash has no MTP block, so the legacy row's 79% was
 mtp+DFly2 on a different model measured from server logs, not a ceiling this one should reach.  56-60% is
