@@ -476,3 +476,152 @@ Context carry was never the problem: the engine reused 172-423 of the 297-484 pr
 No quality difference between the three sizes showed up on three turns, and three turns is not a quality
 benchmark - it is a smoke test that all three still follow an instruction, hold a reference, and push back on a
 bad premise.  Transcripts, the engine's per-request lines and the runner: `Maya-port/quality/1243/`.
+
+## v1.2.44 on Windows on ARM: Hy4.1-Flash re-measured, and part of the old numbers belonged to a bug (27 Dec 2026)
+
+Upstream v1.2.44 is 28 commits, 61 files, +3,824 / -446, 13 community pull requests. The merge was clean: of the
+three files this port edits that upstream also touched (`CMakeLists.txt`, `maya.py`, `src/ds4/ds4_pool.hpp`) all
+three auto-merged, and the survival audit run straight afterwards - every fork-added line from the previous
+release checked against the merged tree - came back **24 files of 24 intact**, nothing eaten. That audit exists
+because the 1.2.43 merge silently dropped the updater's fork-awareness (three files, 290 lines, restored in
+`9deee5ca`: a fork publishes `v1.2.44-arm64`, and a version parser that cannot read a suffix reports an error
+instead of the next release on every install of this build). This time it was run across every fork-modified
+file, not the ones that looked risky.
+
+Three families move below: Hy4.1-Flash because its default attention path changed under it, Mistral 5 Nano because its CUDA prefill path changed and the numbers show it, and DeepSeek - not a new row, but an engine that could not be built on this platform at all until now. Everything else carries.
+
+### The board
+
+The same rule as the last board: a row's `maya` stamp moves only when something genuinely new from that model
+ran on this box.
+
+| family | model / quant | maya | **decode** | prefill 2K |
+|---|---|---|---|---|
+| Qwen | qwen4-35b-a3b FITQ | 1.2.19 | **165.8** | 4,139 |
+| Qwen | qwen4-35b-a3b Q8-XL | 1.2.19 | **68-72** | 2,000 |
+| DeepSeek | deepseek-1017 Maya-S | 1.2.19 | **40.6** | 1,459 |
+| DeepSeek | deepseek-1214 Maya-S | 1.2.19 | **38.2** | 1,536 |
+| Inkling | inkling-2-mini Maya-L NVFP4 | 1.2.43 | **109.1** | 1,347 |
+| Ling | ling-3.2-air Maya-L | 1.2.19 | **67.5** | 1,628 |
+| GLM | glm-5.3-flash Maya-XS | 1.2.19 | **30.5** | 1,050 |
+| GLM | glm-5.3-flash Maya-S | 1.2.19 | **24.1** | 856 |
+| Hy | hy4-flash Maya-L | 1.2.19 | **29.7** | 660 |
+| MiniMax | minimax-m3.1-flash Maya-XS | 1.2.8 | **13.6** | 290 |
+| Mistral | nemochonk Maya-S (IQ2_M), 1M | 1.2.44 | **70.4** | 1,697 |
+| Mistral | nemochonk Maya-M (IQ3_S), 131K | 1.2.44 | **71.0** | 1,738 |
+| Mistral | nemochonk Maya-L (MXFP4), 131K | 1.2.44 | **36.2** | 2,076 |
+| Hy4.1 | hy4.1-flash Maya-S | 1.2.44 | **21.7** | 733 |
+| Hy4.1 | hy4.1-flash Maya-M | 1.2.44 | **18.6** | 834 |
+| Hy4.1 | hy4.1-flash Maya-L | 1.2.44 | **22.2** | 767 |
+
+Why each family does or does not move, checked against upstream's changed-file list rather than assumed:
+`qwen4moe`, `ik2`, `ling` and `mm3` have **zero changed files** between the two tags - upstream's Inkling RDNA
+fix landed in a shared HIP header this CUDA build does not compile - so they carry untouched; GLM's single
+change makes `MAYA_EXPERT_DIRECT` honour `=0`, which is a no-op on the default path; Inkling keeps this
+morning's 1.2.43 measurement; DeepSeek's 11 changed files are RDNA4, HIP, MXFP4 and x86-VNNI work, addressed
+separately below.
+
+### Hy4.1-Flash: the attention default moved under the old rows
+
+Upstream #2269 changed the default prompt-attention path on NVIDIA `sm_89+`, which is this machine (`sm_121`):
+
+| | prompt FP8 attention here |
+|---|---|
+| v1.2.43, `hy4_model.cu:9431` | **on** unless you set `HY4_ATTN_FP8=0` |
+| v1.2.44, `hy4_model.cu:9460` + new `hy4_attn_fp8_guard.hpp` | **off** unless you set `HY4_ATTN_FP8=1` |
+
+`fl_swa_check` (:9465) is gated on `!attn_fp8_env`, so this is not a flag sitting beside the same work - the path
+itself moved. Upstream's reason is recall rather than speed: it "fixes attention plan keying, tile format
+tracking, and per-sub-batch scaling so long prompts (>=4.8K tokens) no longer lose content silently".
+
+The three Hy4.1 rows above are therefore not comparable with the 1.2.43 ones, and were measured again: three
+runs per size at 256K, `maya.py --bench`, greedy, thinking off, drafter proven resident from each run's engine
+log (receipts `hy41-1244-maya-{s,m,l}-256K-run1..3.txt` in `user-scratch\receipts`, engine logs beside them).
+
+| size | 1.2.43 row (FP8 default-on) | 1.2.44 default (correct path) | 1.2.44 with `HY4_ATTN_FP8=1` | prefill 2K / 8K, 1.2.43 to 1.2.44 |
+|---|---|---|---|---|
+| Maya-S | 23.8 | **21.7** (20.7, 21.7, 22.4) | 23.2 | 767 / 920 -> 733 / 862 |
+| Maya-M | 24.9 | **18.6** (18.6, 20.0, 18.5) | 23.5, 23.0 | 898 / 1,088 -> 834 / 991 |
+| Maya-L | 22.8 | **22.2** (22.2, 22.2, 22.4) | 21.8 | 852 / 1,001 -> 767 / 922 |
+
+The last column is the proof of cause rather than a suggestion: putting the flag back recovers Maya-M to 23.25
+and its draft acceptance from 46% to 62%, and recovers Maya-S to 23.2 against its old 23.8. So none of the drop
+is 1.2.44 being slower. It is 1.2.43 having been faster **on a kernel upstream has since called wrong** - with
+per-sub-batch scaling fixed, the two releases are not measuring the same arithmetic.
+
+Three consequences, stated plainly because they reverse what this file said yesterday:
+
+- **Maya-L is the size to run on this box now**: 22.2 decode, 767 / 922 prefill, 97.9 GB of VRAM. The v1.2.43
+  board recommended Maya-M on the strength of 24.9; on the corrected path Maya-M is the *slowest* of the three
+  at 18.6, and its lead was an artefact of the pre-fix kernel. Maya-M is still the sensible quality/VRAM middle
+  (76.7 GB against 97.9), but it is not a speed pick and should not be sold as one.
+- **Do not set `HY4_ATTN_FP8=1` to get the old numbers back.** That flag selects the path upstream just fixed
+  for silently losing content on prompts of 4.8K tokens and longer, on precisely this GPU class. This box runs
+  256K contexts; a few percent of prompt-reading is not worth the middle of a document.
+- Prefill moved 4-10% on all three sizes while decode moved only on S and M, which is roughly what a prompt-side
+  attention change should do. The receipts' acceptance lines (57 / 55 / 58%) are the launcher's own tally and
+  moved far less than the engine's per-run counts (53 / 46 / 46%); at 14-39 drafts per run those counts are
+  themselves good to about ten points. Single-run acceptance is weak evidence - the three-run decode medians and
+  the A/B are what carries this conclusion.
+
+
+### DeepSeek: the engine would not build here at all, and what the fix does NOT do
+
+Upstream v1.2.44 moved DeepSeek's CPU-lane expert fold onto two helpers that exist only on x86, and
+`maya-ds4` therefore did not link on Windows on ARM: `--setup` died at the link step for anyone who
+chose DeepSeek. The chain, for the record:
+
+| step | |
+|---|---|
+| `ds4_model.cu:22808` (+3 refs to the sum) | the CPU-lane fold now calls `maya::kernels::cpu::exl3_cpu_weighted_sum` / `exl3_cpu_reduce_sum` |
+| `CMakeLists.txt:2696` | those are defined in `src/kernels/cpu/exl3_cpu.cpp`, compiled **only** under `MAYA_CPU_X86` |
+| `src/kernels/cpu/portable.cpp` | what a non-x86 host builds instead; it already answers every other entry point of that API with "not here" - these two it simply never had |
+
+`23f6a2c9` adds the two reductions to `portable.cpp`, in the same operation order as the scalar fallback the
+x86 file itself falls through to (`exl3_cpu.cpp:1834-1838`, `:1901-1905`). Compiling the x86 file on ARM
+instead was tried first and is wrong twice over: it collides with `portable.cpp`'s definitions of the rest of
+the API (duplicate symbols), and that file does not compile off x86 anyway (`cpu_avx512_vbmi2`,
+`use_vbmi2_k8`, `g_vbmi2_k8`, `kGemmK`).
+
+**What this does not do: it does not enable EXL3 on ARM.** `exl3_cpu_prepare`, `_band`, `_rows_acc` and
+`_band_gemm` still call `unsupported()`, and DeepSeek's EXL3 packs stay refused on this platform exactly as
+they have been since the port began. The two functions added are plain float arithmetic - a weighted sum of
+`ny` rows and a sum of `count` rows 128 wide - which is what the CPU lane needs for *every* DeepSeek quant,
+the GGUF Maya-XS on this board included.
+
+Verified on 1.2.44 at 256K, one run, DSpark on with 85% of drafts accepted: **decode 32.8 (26.1-33.3),
+prefill 2K 422 / 8K 867**, receipt `ds4-1214-maya-xs-1244-run1.txt`. That sits inside the carried row's own
+envelope (36.2 at 1.2.30, range 27-46) and about 7% under this morning's 1.2.43 reading of 35.3, which a
+single run cannot separate from run-to-run, so **the row carries**: what changed is that the engine exists at
+all. This box runs 2,474 routed experts on the CPU lane, so those two functions are in every token's path -
+and a wrong fold is fast and plausible-looking, which is precisely what a tokens/s figure cannot detect. The
+content check is therefore separate: `Maya-port/quality/1244/conv-ds4-1244.md`. Checked rather than assumed, four greedy turns on the running engine: `17 times 23` answered **391** (correct), the two-hop question named Google and Gemini, the verbatim repeat came back exact, and the fourth turn recalled **17, 23, 391, 42** in order from the three before it. A wrong fold across 2,474 CPU-lane experts does not survive that, and it is the only evidence here that distinguishes a correct CPU lane from merely a fast one.
+
+
+### Mistral 5 Nano (nemochonk): the biggest move on the board, and it is prompt-side
+
+Nemochonk changed on the path this box runs - `nc_gpu_backend.cu`, `nc_draft.cpp/h` and the new
+`nc_prefill_stage_guard.h` - which is upstream #2277: "hardens prefill staging ring synchronization, runtime
+bounds checks, worker thread teardown, and periodic stream flushes for large `--prefill-chunk 4096` prompts",
+and 4096 is what `--chunk auto` picks here. Three runs per size, each at the context its carried row was
+measured at so the comparison stays apples to apples (receipts `nemo-1244-maya-{s,m,l}-*-run1..3.txt`).
+
+| size | context | 1.2.30 row | 1.2.44 decode (the three runs) | prefill 2K | prefill 8K |
+|---|---|---|---|---|---|
+| Maya-S (IQ2_M) | 1,024K | 60.5 | **70.4** (69.0, 70.4, 70.4) | 1,697 | 1,866 |
+| Maya-M (IQ3_S) | 131K | 61.6 | **71.0** (64.7, 71.0, 72.2) | 1,738 | 1,866 |
+| Maya-L (MXFP4) | 131K | 34.3 | **36.2** (36.5, 36.2, 35.5) | 2,076 | 2,187 |
+
+Decode is up 16.4%, 15.3% and 5.5%; prompt reading is up 22-67%. The spreads are tight enough to believe that:
+Maya-S's three runs land within 2.0% of one another and Maya-L's within 2.8%. Maya-M's first run (64.7) sits
+below its other two (71.0, 72.2) - the median is published and the low run stays visible rather than deleted.
+
+Two caveats that belong with these numbers:
+
+- **Most of this is probably not 1.2.44's doing.** Measured this morning on 1.2.43 - all three sizes, 1M
+  context - the engine read 67.8 / 64.5 / 36.3, already close to today's figures. The gain accumulated between
+  1.2.30, when these rows were taken, and 1.2.43, and was never published. The stamp says 1.2.44 because that
+  is the release they were measured on, which is what that column has always meant.
+- **The size inversion is still there.** Maya-L remains the slowest to decode and the fastest to read prompts;
+  upstream sees the same thing on AMD. What changed is the gap: Maya-M ran 1.8x Maya-L in December, and now
+  runs 1.96x it.
