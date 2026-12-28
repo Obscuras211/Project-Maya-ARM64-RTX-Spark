@@ -171,44 +171,96 @@ separate from "astrology is validated".  **No difference in correctness between 
 suite** - only in phrasing and length.  Four prompts is a smoke test, not a quality benchmark; the KL figures in
 the model card (Maya-M 0.0197 against the lossless Maya-L) are the real measure.
 
-## v1.2.43 on Windows on ARM: Hy4.1-Flash at Maya-L, Maya-M and Maya-S (27 Dec 2026)
+## v1.2.43 on Windows on ARM: the speed board (27 Dec 2026)
 
-Hy4.1-Flash is a different model from the `hy4-flash` rows above: those are the legacy Hy4-Flash, and its
-29.7 at 1.2.16 is not a number this one regressed from.  Measured with `maya.py --config <installed>.json
---context 262144 --bench` - greedy, thinking off, 3 x 256-token answers and 3 x 2K / 3 x 8K prompts, one
-DFly2.1 drafter shared by all three sizes.  Decode is the median over every run made at this build; the
-parenthesis is the union of the per-answer ranges, not the run-to-run spread.
+**The rule, so this stops being madness.**  A row's `maya` stamp changes only when something genuinely new from
+that model ran on this box between the last port and this one.  Upstream v1.2.31-v1.2.43 touched no fast path any
+other engine here uses - the DeepSeek and GLM work is multi-GPU and Linux/AMD, the Mistral spin hint and the
+Qwen4 unified-pool rule are already upstream, nothing landed on Ling or MiniMax - so **this board is the v1.2.30
+board copied forward**, with two exceptions: **Inkling**, the one engine this port changes code on (the `ik2` x3
+AVX-512 guard), re-benched here; and **Hy4.1-Flash**, a model never measured on this machine, appended at the
+bottom.  The other families were measured anyway this release; those numbers are recorded under the board with
+their deltas and move no row.
+
+Rows are grouped by family; within a family the sizes run small to large (XS, S, M, L, and the smaller quant
+first where the sizes have names).
+
+| family | model / quant | maya | **decode** | prefill 2K |
+|---|---|---|---|---|
+| Qwen | qwen4-35b-a3b FITQ | 1.2.19 | **165.8** | 4,139 |
+| Qwen | qwen4-35b-a3b Q8-XL | 1.2.19 | **68-72** | 2,000 |
+| DeepSeek | deepseek-1017 Maya-S | 1.2.19 | **40.6** | 1,459 |
+| DeepSeek | deepseek-1214 Maya-S | 1.2.19 | **38.2** | 1,536 |
+| Inkling | inkling-2-mini Maya-L NVFP4 | 1.2.43 | **109.1** | 1,347 |
+| Ling | ling-3.2-air Maya-L | 1.2.19 | **67.5** | 1,628 |
+| GLM | glm-5.3-flash Maya-XS | 1.2.19 | **30.5** | 1,050 |
+| GLM | glm-5.3-flash Maya-S | 1.2.19 | **24.1** | 856 |
+| Hy | hy4-flash Maya-L | 1.2.19 | **29.7** | 660 |
+| MiniMax | minimax-m3.1-flash Maya-XS | 1.2.8 | **13.6** | 290 |
+| Mistral | nemochonk Maya-M | 1.2.30 | **61.6** | 1,457 |
+| Hy4.1 | hy4.1-flash Maya-S | 1.2.43 | **23.8** | 767 |
+| Hy4.1 | hy4.1-flash Maya-M | 1.2.43 | **24.9** | 898 |
+| Hy4.1 | hy4.1-flash Maya-L | 1.2.43 | **22.8** | 852 |
+
+Three label drifts turned up while copying the old table.  They are left as the previous release published them
+so the copy stays honest, and are worth fixing on the next pass: the Qwen FITQ row carries 1.2.19 here but 1.2.16
+in the v1.2.16 board; the DeepSeek rows say `Maya-S` where the v1.2.16 and v1.2.17 boards say `Maya-XS`; and the
+v1.2.30 Inkling row was labelled `inkling-1321 TuningFit` with prefill 2,930 while the measurement it carries
+(101.5) is the `inkling-2-mini Maya-L NVFP4` run at 131K, whose prefill was 1,303.  The Inkling row above is
+stamped with the configuration tonight's 109.1 was actually taken on, which is why its label and prefill move.
+
+### Inkling on 1.2.43 - the only refreshed row
+
+`maya.py --bench`, greedy, thinking off, 131K, KV fp8, drafter + prompt lookup: **78.9, 109.1, 111.0**
+(`M-ik2-run1..3.txt`), prefill 2K 1,347 / 8K 1,373.  Against the 1.2.16 row (101.5, 1,303, 1,316): **decode
++7.5%, prefill +3-4%**.  The engine builds clean on 1.2.43 with the `ik2` x3 guard in place, and runs faster
+here; that guard is the one upstream-facing code change in this port and it is the one row this release claims.
+
+Note run 1: **78.9 with *higher* acceptance (77%) than the two faster runs (68-70%)**.  Two runs would have
+published 110.05, three publish 109.1.  A headline row wants three runs, not one.
+
+### Hy4.1-Flash in full - the three appended rows
 
 | model | quant | maya | engine | context | decode tok/s | prefill 2K | prefill 8K | drafting |
 |---|---|---|---|---|---|---|---|---|
-| hy4.1-flash | Maya-M (IQ3_XXS) | 1.2.43 | hy4 | 262144 | **24.9** (19.5-34.3) | 898 | 1,088 | DFly2.1, 60% |
 | hy4.1-flash | Maya-S (IQ2_S) | 1.2.43 | hy4 | 262144 | **23.8** (17.6-36.8) | 767 | 920 | DFly2.1, 56% |
+| hy4.1-flash | Maya-M (IQ3_XXS) | 1.2.43 | hy4 | 262144 | **24.9** (19.5-34.3) | 898 | 1,088 | DFly2.1, 60% |
 | hy4.1-flash | Maya-L (IQ4_XS) | 1.2.43 | hy4 | 262144 | **22.8** (18.1-32.2) | 852 | 1,001 | DFly2.1, 58% |
 
-Runs behind each median, counted only from runs made with the shipped defaults: Maya-L 4 (22.0, 22.1, 23.5,
-23.8; run spread 8%), Maya-M 6 (23.8, 24.5, 24.6, 25.2, 25.8, 27.1; 14%), Maya-S 6 (19.3, 22.0, 23.3, 24.3,
-25.0, 25.9; **34%**).  Maya-S is the loose row by far, and its first published median of 24.3 came from five runs
-before a sixth (13:54, `T-hy41-maya-s-baseline-run4`) came back at 19.3 - below every single Maya-M run - which
-is why it is published as 23.8 with a 17.6-36.8 envelope.  A wide per-answer envelope is the drafting signature
-rather than a machine problem (accepted drafts arrive in bursts, so an answer that gets many of them runs far
-faster than one that gets few), but a 34% run-to-run spread is a warning on its own: **Maya-S should not be
-quoted as faster than Maya-L on this box, and it is not measurably slower either.**  Its prefill, by contrast,
-is rock-solid - 2K 755/759/766/768/770/786, 8K 910/918/918/921/923/928 - so the size really does read prompts
-about 15% slower than Maya-M; that part is not noise.
+Runs behind each: Maya-S 6 (19.3, 22.0, 23.3, 24.3, 25.0, 25.9 - spread **34%**), Maya-M 6 (23.8, 24.5, 24.6,
+25.2, 25.8, 27.1 - 14%), Maya-L 4 (22.0, 22.1, 23.5, 23.8 - 8%).  The parenthesis is the union of the per-answer
+ranges.  Maya-S's first published median was 24.3 on five runs until a sixth came back at 19.3; its prefill is
+rock-solid (2K 755/759/766/768/770/786, 8K 910/918/918/921/923/928), so the ordering of the three is not noise -
+but **Maya-S and Maya-L are not distinguishable from one another** and must not be read as a 4% apart.
 
-Two hazards found while rebuilding these medians, both of which can quietly corrupt a table:
+**Hy4.1-Flash is a different model from the `Hy` row above**, not a newer build of it.  The 29.7 is Hy4-Flash
+with an MTP block, which its own log chose at start-up (no drafting 17.06, DFly2 23.22, **MTP 39.31**);
+Hy4.1-Flash has no MTP block to load (`n_mtp 0`, and its manifest ships none).  Reading a 23% regression out of
+those rows side by side is the trap this note exists to prevent.  Maya-M is the size to run here: +9.2% decode
+and +8.7% at 8K prefill over Maya-L, on 76.7 GB of VRAM.
 
-- `maya-bench-results.txt` labels every default-drafting run `drafting on`, whether or not the run also carried
-  `--draft 7`, `--lookup off` or `--chunk 8192`.  Averaging that file by its label silently mixes the flag
-  experiments into the baseline; only the receipts (`K-*`, `T-*`, which write their own `SETTING`) separate them.
-- The run killed on 27 Dec while testing `--pin-engram` left a genuine result line in that file - **decode 4.0
-  (3.6-6.8), prefill 2K 57 / 8K 57** - which is the box thrashing on a 59 GB mlock against 30.4 GB of visible
-  RAM, not a measurement of anything.  It must never be pooled.
+### What the other families said when they were measured anyway
 
-Maya-M is the best of the three on both axes: 9.2% over Maya-L in decode and 8.7% at 8K prefill, on 76.7 GB
-of VRAM.  Maya-S (61.3 GB) is only 4.4% over Maya-L in decode - inside its own run-to-run spread - and it reads
-prompts about 15% slower than Maya-M, which is where the 2-bit mix spends its savings.  A machine that can hold
-Maya-M should run Maya-M.
+| re-measured on 1.2.43 | against the carried row | what it means |
+|---|---|---|
+| DeepSeek-1214, 256K, DSpark | 38.2 / 39.0 | 35.3 - **within noise**, prefill +6-7%; no row change |
+| Qwen4 FITQ, 128K, engine-confirmed `spec=mtp+lookup mtp=1 lookup=1` | 165.8 | 156.5 - **-5.6%, inside the row's own 143.0-194.5 band** |
+| Qwen4 UD-Q8_K_XL, same setting | 68.0 / 68-72 | 67.8 - **parity** |
+| Mistral 5 Nano S/M/L at 1M | 60.5 / 61.6 / 34.3 | 67.8 / 64.5 / 36.3 - higher, but **not comparable**: the carried rows for M and L were measured at 131K, and the same engine reads 3.9% faster at 131K than at 1M, so the context change does most of that work |
+
+Qwen4's prefill read +26% and +36% against the carried rows, which is nowhere near noise and is **not** a
+speedup: those rows came from the server's own conversation logs, tonight's from `--bench`'s timed prompts.  A
+number taken by a different method is neither a gain nor a loss, which is the whole argument for the rule at the
+top of this board.
+
+Two hazards found while rebuilding medians, either of which corrupts a table quietly:
+
+- `maya-bench-results.txt` labels every default-drafting run `drafting on`, whether or not it also carried
+  `--draft 7`, `--lookup off` or `--chunk 8192`.  Averaging that file by its label pools the flag experiments
+  into the baseline; only the receipts (`K-*`, `T-*`, each writing its own `SETTING`) separate them.
+- The run killed on 27 Dec testing `--pin-engram` left a genuine result line in that file - **decode 4.0
+  (3.6-6.8), prefill 2K 57 / 8K 57** - the box thrashing on a 59 GB mlock against 30.4 GB of visible RAM.
+  Never pool it.
 
 ### What the drafter is worth, and what the bench file does not prove
 
