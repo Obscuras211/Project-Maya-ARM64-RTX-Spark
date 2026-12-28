@@ -523,6 +523,30 @@ class PiecesAndStaleOfferTests(unittest.TestCase):
         self.assertIsNone(U.vtuple("--upload-pack=x"))
         self.assertIsNone(U.vtuple(None))
 
+    def test_a_fork_build_suffix_is_still_a_version(self):
+        """A fork tags one upstream version per platform (v1.2.44-arm64: Windows on ARM, which upstream does not
+        build for).  About > Updates reads the fork's own releases, so a suffixed tag has to parse - and the
+        suffix must never decide the order, or a fork would be told it is behind its own previous build."""
+        self.assertEqual(U.vtuple("v1.2.44-arm64"), (1, 2, 44))
+        self.assertEqual(U.vtuple("1.2.44-arm64"), U.vtuple("1.2.44"))
+        self.assertGreater(U.vtuple("v1.2.44-arm64"), U.vtuple("v1.2.43-arm64"))
+        self.assertLess(U.vtuple("v1.2.43-arm64"), U.vtuple("v1.2.44"))
+        self.assertEqual(U.build_of("v1.2.44-arm64"), "-arm64")
+        self.assertEqual(U.build_of("v1.2.44-arm64.2"), "-arm64.2")
+        self.assertEqual(U.build_of("v1.2.44"), "")
+        self.assertIsNone(U.vtuple("v1.2.44-"))
+        self.assertIsNone(U.vtuple("v1.2.44-ARM64"))
+
+    def test_release_link_takes_a_suffix_and_refuses_everything_else(self):
+        """release_html_url() interpolates the tag straight into a github.com path, so widening the grammar for a
+        fork's build suffix must not widen one bit of what can reach that URL."""
+        self.assertEqual(RI.release_html_url("o/r", "v1.2.44-arm64", None),
+                         "https://github.com/o/r/releases/tag/v1.2.44-arm64")
+        for hostile in ("v1.2.44-..", "v1.2.44-arm/64", "v1.2.44-arm%2f64", "v1.2.44-a#b",
+                        "v1.2.44-a?b", "v1.2.44-x y", "v1.2.44-ARM64", "v1.2.44-", "v1.2.44."):
+            with self.assertRaises(ValueError, msg=hostile):
+                RI.release_html_url("o/r", hostile, None)
+
     def test_summary_is_the_first_sentence(self):
         notes = "**Maya-L is out: the closest to FP8.**\nUpdate: `git pull`\n\n## What's new\n- a"
         self.assertEqual(U.summary(notes), "Maya-L is out: the closest to FP8.")

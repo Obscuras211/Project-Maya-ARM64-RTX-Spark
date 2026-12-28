@@ -3,7 +3,12 @@
 The check asks GitHub for the latest release of the repository this folder was cloned from (official clones resolve
 the canonical repository by numeric GitHub ID; recognised GitHub forks check their own releases; archives and
 custom remotes check official releases for display only) - only when the dashboard asks, at most every six hours
-(MAYA_UPDATE_CHECK=0 turns it off).  Updating fetches the exact confirmed tag from the selected source, checks
+(MAYA_UPDATE_CHECK=0 turns it off).  A fork of Maya releases its own builds of one upstream version, tagged with a
+suffix (v1.2.44-arm64: Windows on ARM, a platform upstream does not build for); the numeric version still decides
+what is newer, and the suffix only says which build of it this is.  MAYA_GITHUB_TOKEN raises GitHub's anonymous
+rate limit (60 requests an hour per IP, shared with everything else on that IP) to 5000; the check works without
+it, and the token is sent to the first request only, never to a redirect target.  Updating fetches the exact
+confirmed tag from the selected source, checks
 ancestry, fast-forwards the git checkout, and exits with UPDATE_EXIT so maya.sh / START-MAYA.bat (maya.py) start
 Maya again.  A folder that can't do that gets the reason and manual steps."""
 from __future__ import annotations
@@ -50,7 +55,7 @@ CHECK_DEADLINE = 15.0               # overall deadline across both API calls and
 MAX_RESPONSE_BYTES = 512 * 1024     # cap API response bodies (real payloads are a few KiB)
 MAX_ERROR_SNIPPET = 8192            # cap error body read when inspecting 403 rate-limit details
 MAX_REDIRECTS = 5
-TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$", re.ASCII)
+TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[a-z][a-z0-9]*(?:\.[a-z0-9]+)*)?$", re.ASCII)   # group 4: a fork's build suffix; same grammar as repo_identity._TAG_RE
 
 _UNSET = object()
 
@@ -74,8 +79,18 @@ class UpdateOffer(NamedTuple):
 
 
 def vtuple(v):
+    """A release version as an orderable tuple.  A fork's build suffix is not part of the order: v1.2.44-arm64 and
+    v1.2.44 are one release built for two platforms, so only the three numbers decide which is newer."""
     m = TAG.match(str(v or "").strip())
-    return tuple(int(x) for x in m.groups()) if m else None
+    return tuple(int(x) for x in m.groups()[:3]) if m else None
+
+
+def build_of(tag):
+    """A release tag's build suffix ("" for a plain release): v1.2.44-arm64 -> "-arm64".  A fork of Maya tags its
+    releases this way because they are one upstream version built for a platform upstream does not build for; the
+    version still decides what is newer, and the suffix only says which build of it this is."""
+    m = TAG.match(str(tag or "").strip())
+    return (m.group(4) or "") if m else ""
 
 
 def git(root, *args, timeout=60):
@@ -307,7 +322,11 @@ class Updater:
             "Accept": "application/vnd.github+json",
             "User-Agent": f"project-maya/{self.current or '?'}",
         }
-        req = urllib.request.Request(url, headers=headers, method="GET")
+        # A token lifts the hourly limit, but it rides this request only: the redirect handler is handed the
+        # anonymous headers, so a hop to any other host can never carry someone's credential.
+        token = os.environ.get("MAYA_GITHUB_TOKEN", "").strip()
+        first = dict(headers, Authorization=f"Bearer {token}") if token else headers
+        req = urllib.request.Request(url, headers=first, method="GET")
         redirect_handler = _GitHubAPIRedirectHandler(validate, deadline, url, headers, max_redirects=MAX_REDIRECTS)
         opener = self._build_opener(redirect_handler)
         with opener.open(req, timeout=min(REQUEST_TIMEOUT, remaining)) as r:

@@ -26,7 +26,11 @@ REPO_ID_API_URL = f"https://api.github.com/repositories/{REPO_ID}"
 _OFFICIAL_BY_LOWER = {slug.lower(): slug for slug in OFFICIAL_SLUGS}
 
 _SLUG_RE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", re.ASCII)
-_TAG_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$", re.ASCII)
+# A release tag, optionally carrying a fork's build suffix (v1.2.44-arm64: one upstream version, a platform
+# upstream does not build for).  The suffix grammar is deliberate: a lowercase letter, then alphanumerics and
+# dot-separated alphanumerics only.  It can never produce "..", "/", "?", "#", "%", a backslash, whitespace or
+# an uppercase byte, because release_html_url() interpolates this tag straight into a github.com path.
+_TAG_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[a-z][a-z0-9]*(?:\.[a-z0-9]+)*)?$", re.ASCII)
 
 _HTTPS_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
