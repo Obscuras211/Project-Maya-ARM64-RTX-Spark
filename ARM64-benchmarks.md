@@ -508,8 +508,8 @@ ran on this box.
 | Hy | hy4-flash Maya-L | 1.2.19 | **29.7** | 660 |
 | MiniMax | minimax-m3.1-flash Maya-XS | 1.2.8 | **13.6** | 290 |
 | Mistral | nemochonk Maya-S (IQ2_M), 1M | 1.2.44 | **70.4** | 1,697 |
-| Mistral | nemochonk Maya-M (IQ3_S), 131K | 1.2.44 | **71.0** | 1,738 |
-| Mistral | nemochonk Maya-L (MXFP4), 131K | 1.2.44 | **36.2** | 2,076 |
+| Mistral | nemochonk Maya-M (IQ3_S), 1024K | 1.2.44 | **71.0** | 1,738 |
+| Mistral | nemochonk Maya-L (MXFP4), 1024K | 1.2.44 | **36.2** | 2,076 |
 | Hy4.1 | hy4.1-flash Maya-S | 1.2.44 | **21.7** | 733 |
 | Hy4.1 | hy4.1-flash Maya-M | 1.2.44 | **18.6** | 834 |
 | Hy4.1 | hy4.1-flash Maya-L | 1.2.44 | **22.2** | 767 |
@@ -609,8 +609,8 @@ measured at so the comparison stays apples to apples (receipts `nemo-1244-maya-{
 | size | context | 1.2.30 row | 1.2.44 decode (the three runs) | prefill 2K | prefill 8K |
 |---|---|---|---|---|---|
 | Maya-S (IQ2_M) | 1,024K | 60.5 | **70.4** (69.0, 70.4, 70.4) | 1,697 | 1,866 |
-| Maya-M (IQ3_S) | 131K | 61.6 | **71.0** (64.7, 71.0, 72.2) | 1,738 | 1,866 |
-| Maya-L (MXFP4) | 131K | 34.3 | **36.2** (36.5, 36.2, 35.5) | 2,076 | 2,187 |
+| Maya-M (IQ3_S) | 1024K | 61.6 | **71.0** (64.7, 71.0, 72.2) | 1,738 | 1,866 |
+| Maya-L (MXFP4) | 1024K | 34.3 | **36.2** (36.5, 36.2, 35.5) | 2,076 | 2,187 |
 
 Decode is up 16.4%, 15.3% and 5.5%; prompt reading is up 22-67%. The spreads are tight enough to believe that:
 Maya-S's three runs land within 2.0% of one another and Maya-L's within 2.8%. Maya-M's first run (64.7) sits
